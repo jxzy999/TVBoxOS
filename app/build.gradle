@@ -98,6 +98,7 @@ android {
 
     buildTypes {
         debug {
+            applicationIdSuffix ".x3"
             minifyEnabled false
         }
         release {

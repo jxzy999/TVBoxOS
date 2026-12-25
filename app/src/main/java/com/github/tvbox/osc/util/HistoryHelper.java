@@ -38,6 +38,15 @@ public class HistoryHelper {
         Hawk.put(HawkConfig.SEARCH_HISTORY, new ArrayList<String>());
     }
 
+    public static void switchApi(String oldApi, String newApi) {
+        String live = Hawk.get(HawkConfig.LIVE_API_URL, "");
+        Hawk.put(HawkConfig.API_URL, newApi);
+        if (live.isEmpty() || live.equals(oldApi)) {
+            Hawk.put(HawkConfig.LIVE_API_URL, newApi);
+            setLiveApiHistory(newApi);
+        }
+    }
+
     public static void setLiveApiHistory(String value){
         ArrayList<String> history = Hawk.get(HawkConfig.LIVE_API_HISTORY, new ArrayList<String>());
         if (!history.contains(value)) {

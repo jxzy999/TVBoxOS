@@ -50,8 +50,11 @@ public class ApiDialog extends BaseDialog {
     @Subscribe(threadMode = ThreadMode.MAIN)
     public void refresh(RefreshEvent event) {
         if (event.type == RefreshEvent.TYPE_API_URL_CHANGE) {
+            String live = inputApiLive.getText().toString().trim();
+            if (live.isEmpty() || live.equals(inputApi.getText().toString().trim())) {
+                inputApiLive.setText((String) event.obj);
+            }
             inputApi.setText((String) event.obj);
-            inputApiLive.setText((String) event.obj);
         } else if (event.type == RefreshEvent.TYPE_LIVE_API_URL_CHANGE) {
             inputApiLive.setText((String) event.obj);
         }
@@ -195,8 +198,7 @@ public class ApiDialog extends BaseDialog {
         String newLiveApi = inputApiLive.getText().toString().trim();
         if (!newApi.isEmpty()) {
             HistoryHelper.setApiHistory(newApi);
-            if (!newApi.equals(Hawk.get(HawkConfig.API_URL, newApi))) {
-                inputApiLive.setText(newApi);
+            if (newLiveApi.isEmpty() || newLiveApi.equals(Hawk.get(HawkConfig.API_URL, ""))) {
                 newLiveApi = newApi;
             }
         }

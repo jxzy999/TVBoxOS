@@ -3,6 +3,7 @@ package com.github.tvbox.osc.player;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Pair;
 
 import com.github.tvbox.osc.util.AudioTrackMemory;
@@ -16,6 +17,7 @@ import com.google.android.exoplayer2.Player;
 import com.google.android.exoplayer2.Renderer;
 import com.google.android.exoplayer2.RenderersFactory;
 import com.google.android.exoplayer2.Tracks;
+import com.google.android.exoplayer2.analytics.AnalyticsListener;
 import com.google.android.exoplayer2.decoder.DecoderCounters;
 import com.google.android.exoplayer2.source.TrackGroup;
 import com.google.android.exoplayer2.source.TrackGroupArray;
@@ -83,17 +85,23 @@ public class ExoPlayer extends ExoMediaPlayer {
         }
     };
 
-    public ExoPlayer(Context context) {
+    private long dataSourceStartMs = C.TIME_UNSET;
+    private String decoderName = "未知";
+    private final int targetBytes;
+
+    public ExoPlayer(Context context, boolean live) {
         super(context);
-        setLoadControl(new DefaultLoadControl.Builder()
-                .setBufferDurationsMs(
-                        DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
-                        DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
-                        DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
-                        DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS)
-                .build());
-        setRenderersFactory(buildRenderersFactory(context));
-        LOG.i("echo-exo-low-memory-load-control");
+        PlaybackProfile profile = ProjectorSettings.profile(context, live);
+        targetBytes = profile.targetBytes;
+        DefaultLoadControl.Builder load = new DefaultLoadControl.Builder();
+        if (!profile.original) {
+            load.setBufferDurationsMs(profile.minMs, profile.maxMs, profile.startMs, profile.resumeMs);
+            if (profile.targetBytes > 0) load.setTargetBufferBytes(profile.targetBytes);
+        }
+        setLoadControl(load.build());
+        setRenderersFactory(buildRenderersFactory(context, profile.queue));
+        LOG.i("echo-exo-profile live=" + live + ", original=" + profile.original
+                + ", targetBytes=" + profile.targetBytes + ", queue=" + profile.queue);
         memory = AudioTrackMemory.getInstance(context);
     }
 
@@ -101,7 +109,23 @@ public class ExoPlayer extends ExoMediaPlayer {
     public void initPlayer() {
         super.initPlayer();
         bufferingHandler = new Handler(mInternalPlayer.getApplicationLooper());
+        mInternalPlayer.addAnalyticsListener(new AnalyticsListener() {
+            @Override
+            public void onVideoDecoderInitialized(EventTime eventTime, String name, long initializedMs, long durationMs) {
+                decoderName = name;
+            }
+        });
         mInternalPlayer.addListener(new Player.Listener() {
+            @Override
+            public void onRenderedFirstFrame() {
+                if (dataSourceStartMs == C.TIME_UNSET) return;
+                long elapsed = SystemClock.elapsedRealtime() - dataSourceStartMs;
+                RecentPlayback.record(elapsed, decoderName, mInternalPlayer.getVideoFormat(),
+                        mInternalPlayer.getVideoDecoderCounters(), targetBytes);
+                LOG.i("echo-exo-first-frame ms=" + elapsed);
+                dataSourceStartMs = C.TIME_UNSET;
+            }
+
             @Override
             public void onTracksChanged(Tracks tracks) {
                 loadDefaultSubtitleTrackBeforeReady();
@@ -148,6 +172,8 @@ public class ExoPlayer extends ExoMediaPlayer {
         resetBufferingRecovery();
         defaultSubtitleTrackSelected = false;
         defaultSubtitleTrackSelectionClosed = false;
+        decoderName = "未知";
+        dataSourceStartMs = SystemClock.elapsedRealtime();
         super.setDataSource(path, headers);
     }
 
@@ -177,6 +203,7 @@ public class ExoPlayer extends ExoMediaPlayer {
     }
 
     private void resetBufferingRecovery() {
+        dataSourceStartMs = C.TIME_UNSET;
         if (bufferingHandler != null) bufferingHandler.removeCallbacks(bufferingTimeout);
         vodPlaybackReady = false;
         bufferingRecoveryAttempted = false;
@@ -216,11 +243,15 @@ public class ExoPlayer extends ExoMediaPlayer {
     @Override
     public void release() {
         resetBufferingRecovery();
+        if (mInternalPlayer != null) {
+            logBufferingDecoder("release", "video", mInternalPlayer.getVideoFormat(),
+                    mInternalPlayer.getVideoDecoderCounters());
+        }
         super.release();
         bufferingHandler = null;
     }
 
-    private RenderersFactory buildRenderersFactory(Context context) {
+    private RenderersFactory buildRenderersFactory(Context context, int queue) {
         DefaultRenderersFactory factory = new SubtitleOffsetRenderersFactory(context, new SubtitleDelayProvider() {
             @Override
             public long getDelayUs() {
@@ -229,12 +260,10 @@ public class ExoPlayer extends ExoMediaPlayer {
         })
                 .setEnableDecoderFallback(true)
                 .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
-        try {
-            Method method = DefaultRenderersFactory.class.getMethod("forceDisableMediaCodecAsynchronousQueueing");
-            method.invoke(factory);
-            LOG.i("echo-exo-disable-async-codec-queue");
-        } catch (Throwable th) {
-            LOG.i("echo-exo-disable-async-codec-queue-skip:" + th.getClass().getSimpleName());
+        if (queue == PlaybackProfile.SYNC) {
+            factory.forceDisableMediaCodecAsynchronousQueueing();
+        } else if (queue == PlaybackProfile.ASYNC) {
+            factory.forceEnableMediaCodecAsynchronousQueueing();
         }
         return factory;
     }

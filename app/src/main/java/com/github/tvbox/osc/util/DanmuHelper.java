@@ -2,6 +2,7 @@ package com.github.tvbox.osc.util;
 
 import android.graphics.Color;
 
+import com.github.tvbox.osc.player.ProjectorSettings;
 import com.orhanobut.hawk.Hawk;
 
 public class DanmuHelper {
@@ -12,7 +13,7 @@ public class DanmuHelper {
     };
 
     public static boolean isOpen() {
-        return Hawk.get(HawkConfig.DANMU_OPEN, true);
+        return Hawk.get(HawkConfig.DANMU_OPEN, !ProjectorSettings.isX3());
     }
 
     public static void setOpen(boolean open) {

@@ -6,12 +6,18 @@ import xyz.doikki.videoplayer.player.PlayerFactory;
 
 public class ExoMediaPlayerFactory extends PlayerFactory<ExoPlayer> {
 
-    public static ExoMediaPlayerFactory create() {
-        return new ExoMediaPlayerFactory();
+    private final boolean live;
+
+    private ExoMediaPlayerFactory(boolean live) {
+        this.live = live;
+    }
+
+    public static ExoMediaPlayerFactory create(boolean live) {
+        return new ExoMediaPlayerFactory(live);
     }
 
     @Override
     public ExoPlayer createPlayer(Context context) {
-        return new ExoPlayer(context);
+        return new ExoPlayer(context, live);
     }
 }

@@ -21,7 +21,9 @@ public class HawkConfig {
     public static final String IJK_CODEC = "ijk_codec";
     public static final String PLAY_TYPE = "play_type";//1 ijk 2 exo 10 MXPlayer
     public static final String LIVE_PLAY_TYPE = "live_play_type";//1 ijk 2 exo 10 MXPlayer
-    public static final String PLAY_RENDER = "play_render"; //0 texture 2
+    public static final String PLAY_PROFILE = "play_profile";
+    public static final String EXO_QUEUE = "exo_queue";
+    public static final String PLAY_RENDER = "play_render"; // 0 TextureView, 1 SurfaceView
     public static final String PLAY_SCALE = "play_scale"; //0 texture 2
     public static final String LIVE_PLAY_SCALE = "live_play_scale";
     public static final String PLAY_TIME_STEP = "play_time_step"; //0 texture 2

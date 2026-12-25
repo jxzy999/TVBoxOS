@@ -7,6 +7,7 @@ import com.github.tvbox.osc.api.ApiConfig;
 import com.github.tvbox.osc.bean.IJKCode;
 import com.github.tvbox.osc.player.ExoMediaPlayerFactory;
 import com.github.tvbox.osc.player.IjkMediaPlayer;
+import com.github.tvbox.osc.player.ProjectorSettings;
 import com.github.tvbox.osc.player.render.SurfaceRenderViewFactory;
 import com.github.tvbox.osc.player.thirdparty.Kodi;
 import com.github.tvbox.osc.player.thirdparty.MXPlayer;
@@ -32,9 +33,17 @@ public class PlayerHelper {
     public static void updateCfg(VideoView videoView, JSONObject playerCfg) {
         updateCfg(videoView,playerCfg,-1);
     }
-    public static void updateCfg(VideoView videoView, JSONObject playerCfg,int forcePlayerType) {
+    public static void updateCfg(VideoView videoView, JSONObject playerCfg, int forcePlayerType) {
+        updateCfg(videoView, playerCfg, forcePlayerType, false);
+    }
+
+    public static void updateLiveCfg(VideoView videoView, JSONObject playerCfg) {
+        updateCfg(videoView, playerCfg, -1, true);
+    }
+
+    private static void updateCfg(VideoView videoView, JSONObject playerCfg, int forcePlayerType, boolean live) {
         int playerType = Hawk.get(HawkConfig.PLAY_TYPE, 2);
-        int renderType = Hawk.get(HawkConfig.PLAY_RENDER, 0);
+        int renderType = ProjectorSettings.renderType();
         String ijkCode = Hawk.get(HawkConfig.IJK_CODEC, "硬解码");
         int scale = Hawk.get(HawkConfig.PLAY_SCALE, 0);
         try {
@@ -46,33 +55,18 @@ public class PlayerHelper {
             e.printStackTrace();
         }
         if(forcePlayerType>=0)playerType = forcePlayerType;
-        IJKCode codec = ApiConfig.get().getIJKCodec(ijkCode);
         PlayerFactory playerFactory;
         if (playerType == 1) {
+            IJKCode codec = ApiConfig.get().getIJKCodec(ijkCode);
             playerFactory = new PlayerFactory<IjkMediaPlayer>() {
                 @Override
                 public IjkMediaPlayer createPlayer(Context context) {
                     return new IjkMediaPlayer(context, codec);
                 }
             };
-            try {
-                tv.danmaku.ijk.media.player.IjkMediaPlayer.loadLibrariesOnce(new IjkLibLoader() {
-                    @Override
-                    public void loadLibrary(String s) throws UnsatisfiedLinkError, SecurityException {
-                        try {
-                            System.loadLibrary(s);
-                        } catch (Throwable th) {
-                            th.printStackTrace();
-                        }
-                    }
-                });
-            } catch (Throwable th) {
-                th.printStackTrace();
-            }
-        } else if (playerType == 2) {
-            playerFactory = ExoMediaPlayerFactory.create();
+            init();
         } else {
-            playerFactory = ExoMediaPlayerFactory.create();
+            playerFactory = ExoMediaPlayerFactory.create(live);
         }
         RenderViewFactory renderViewFactory = null;
         switch (renderType) {
@@ -101,26 +95,11 @@ public class PlayerHelper {
                     return new IjkMediaPlayer(context, null);
                 }
             };
-            try {
-                tv.danmaku.ijk.media.player.IjkMediaPlayer.loadLibrariesOnce(new IjkLibLoader() {
-                    @Override
-                    public void loadLibrary(String s) throws UnsatisfiedLinkError, SecurityException {
-                        try {
-                            System.loadLibrary(s);
-                        } catch (Throwable th) {
-                            th.printStackTrace();
-                        }
-                    }
-                });
-            } catch (Throwable th) {
-                th.printStackTrace();
-            }
-        } else if (playType == 2) {
-            playerFactory = ExoMediaPlayerFactory.create();
+            init();
         } else {
-            playerFactory = ExoMediaPlayerFactory.create();
+            playerFactory = ExoMediaPlayerFactory.create(false);
         }
-        int renderType = Hawk.get(HawkConfig.PLAY_RENDER, 0);
+        int renderType = ProjectorSettings.renderType();
         RenderViewFactory renderViewFactory = null;
         switch (renderType) {
             case 0:

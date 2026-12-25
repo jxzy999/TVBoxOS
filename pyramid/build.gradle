@@ -10,8 +10,13 @@ android {
         minSdkVersion 19
         targetSdkVersion 28
         python {
-            buildPython("D:/Programs/Python/Python38/python.exe")
+            def pythonPath = System.getenv("TVBOX_BUILD_PYTHON")
+            if (pythonPath) buildPython(pythonPath)
+            else if (file("D:/Programs/Python/Python38/python.exe").exists()) {
+                buildPython("D:/Programs/Python/Python38/python.exe")
+            }
             pip {
+                if (System.getenv("PIP_CERT")) options("--cert", System.getenv("PIP_CERT"))
                 install "lxml"
                 install "ujson"
                 install "pyquery==2.0.2"

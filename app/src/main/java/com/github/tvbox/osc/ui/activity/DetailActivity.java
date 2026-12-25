@@ -47,6 +47,7 @@ import com.github.tvbox.osc.ui.adapter.SeriesFlagAdapter;
 import com.github.tvbox.osc.ui.dialog.DescDialog;
 import com.github.tvbox.osc.ui.dialog.QuickSearchDialog;
 import com.github.tvbox.osc.ui.fragment.PlayFragment;
+import com.github.tvbox.osc.player.ProjectorSettings;
 import com.github.tvbox.osc.util.DefaultConfig;
 import com.github.tvbox.osc.util.FastClickCheckUtil;
 import com.github.tvbox.osc.util.HawkConfig;
@@ -151,7 +152,7 @@ public class DetailActivity extends BaseActivity {
     private int selectedSeriesGroupPosition;
     private int GroupCount;
     private int qualityPosition;
-    boolean showPreview = Hawk.get(HawkConfig.SHOW_PREVIEW, true);; // true 开启 false 关闭
+    boolean showPreview = ProjectorSettings.showPreview(); // true 开启 false 关闭
 
     private LinearSmoothScroller smoothScroller;
 

@@ -37,6 +37,9 @@ import com.github.tvbox.osc.ui.dialog.DanmuApiDialog;
 import com.github.tvbox.osc.ui.dialog.SearchRemoteTvDialog;
 import com.github.tvbox.osc.ui.dialog.SelectDialog;
 import com.github.tvbox.osc.ui.dialog.XWalkInitDialog;
+import com.github.tvbox.osc.player.DeviceDiagnostics;
+import com.github.tvbox.osc.player.PlaybackProfile;
+import com.github.tvbox.osc.player.ProjectorSettings;
 import com.github.tvbox.osc.util.DanmuHelper;
 import com.github.tvbox.osc.util.FastClickCheckUtil;
 import com.github.tvbox.osc.util.FileUtils;
@@ -62,6 +65,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import okhttp3.HttpUrl;
@@ -131,7 +135,7 @@ public class ModelSettingFragment extends BaseLazyFragment {
         tvRecStyleText = findViewById(R.id.showRecStyleText);
         tvRecStyleText.setText(Hawk.get(HawkConfig.HOME_REC_STYLE, false) ? "是" : "否");
         tvShowPreviewText = findViewById(R.id.showPreviewText);
-        tvShowPreviewText.setText(Hawk.get(HawkConfig.SHOW_PREVIEW, true) ? "开启" : "关闭");
+        tvShowPreviewText.setText(ProjectorSettings.showPreview() ? "开启" : "关闭");
         tvDebugOpen = findViewById(R.id.tvDebugOpen);
         tvParseWebView = findViewById(R.id.tvParseWebView);
         tvMediaCodec = findViewById(R.id.tvMediaCodec);
@@ -164,10 +168,12 @@ public class ModelSettingFragment extends BaseLazyFragment {
         tvHomeApi.setText(ApiConfig.get().getHomeSourceBean().getName());
         tvScale.setText(PlayerHelper.getScaleName(Hawk.get(HawkConfig.PLAY_SCALE, 0)));
         tvPlay.setText(PlayerHelper.getPlayerName(Hawk.get(HawkConfig.PLAY_TYPE, 2)));
-        tvRender.setText(PlayerHelper.getRenderName(Hawk.get(HawkConfig.PLAY_RENDER, 0)));
+        tvRender.setText(PlayerHelper.getRenderName(ProjectorSettings.renderType()));
         tvIjkCachePlay.setText(Hawk.get(HawkConfig.IJK_CACHE_PLAY, false) ? "开启" : "关闭");
         tvHomeDefaultShow = findViewById(R.id.tvHomeText);
         tvHomeDefaultShow.setText(Hawk.get(HawkConfig.DEFAULT_LOAD_LIVE, false) ? "直播" : "点播");
+        bindPlaybackOptions();
+        findViewById(R.id.tvDeviceInfo).setOnClickListener(v -> DeviceDiagnostics.show(mActivity));
         findViewById(R.id.llDebug).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -377,9 +383,7 @@ public class ModelSettingFragment extends BaseLazyFragment {
                         if (!HistoryHelper.isApiLineHistory(value)) {
                             HistoryHelper.clearApiLineList();
                         }
-                        Hawk.put(HawkConfig.API_URL, value);
-                        Hawk.put(HawkConfig.LIVE_API_URL, value);
-                        HistoryHelper.setLiveApiHistory(value);
+                        HistoryHelper.switchApi(oldApi, value);
                         tvApi.setText(value);
                         refreshApiLineText();
                         dialog.dismiss();
@@ -423,9 +427,7 @@ public class ModelSettingFragment extends BaseLazyFragment {
                         if (newApi.isEmpty()) {
                             return;
                         }
-                        Hawk.put(HawkConfig.API_URL, newApi);
-                        Hawk.put(HawkConfig.LIVE_API_URL, newApi);
-                        HistoryHelper.setLiveApiHistory(newApi);
+                        HistoryHelper.switchApi(oldApi, newApi);
                         tvApi.setText(newApi);
                         refreshApiLineText();
                         dialog.dismiss();
@@ -549,7 +551,6 @@ public class ModelSettingFragment extends BaseLazyFragment {
                         Integer thisPlayerType = players.get(pos);
                         Hawk.put(HawkConfig.PLAY_TYPE, thisPlayerType);
                         tvPlay.setText(PlayerHelper.getPlayerName(thisPlayerType));
-                        PlayerHelper.init();
                     }
 
                     @Override
@@ -575,7 +576,7 @@ public class ModelSettingFragment extends BaseLazyFragment {
             @Override
             public void onClick(View v) {
                 FastClickCheckUtil.check(v);
-                int defaultPos = Hawk.get(HawkConfig.PLAY_RENDER, 0);
+                int defaultPos = ProjectorSettings.renderType();
                 ArrayList<Integer> renders = new ArrayList<>();
                 renders.add(0);
                 renders.add(1);
@@ -586,7 +587,6 @@ public class ModelSettingFragment extends BaseLazyFragment {
                     public void click(Integer value, int pos) {
                         Hawk.put(HawkConfig.PLAY_RENDER, value);
                         tvRender.setText(PlayerHelper.getRenderName(value));
-                        PlayerHelper.init();
                     }
 
                     @Override
@@ -689,8 +689,8 @@ public class ModelSettingFragment extends BaseLazyFragment {
             @Override
             public void onClick(View v) {
                 FastClickCheckUtil.check(v);
-                Hawk.put(HawkConfig.SHOW_PREVIEW, !Hawk.get(HawkConfig.SHOW_PREVIEW, true));
-                tvShowPreviewText.setText(Hawk.get(HawkConfig.SHOW_PREVIEW, true) ? "开启" : "关闭");
+                Hawk.put(HawkConfig.SHOW_PREVIEW, !ProjectorSettings.showPreview());
+                tvShowPreviewText.setText(ProjectorSettings.showPreview() ? "开启" : "关闭");
             }
         });
         findViewById(R.id.llHistoryNum).setOnClickListener(new View.OnClickListener() {
@@ -810,6 +810,44 @@ public class ModelSettingFragment extends BaseLazyFragment {
 
         findViewById(R.id.llIjkCachePlay).setOnClickListener((view -> onClickIjkCachePlay(view)));
         findViewById(R.id.llClearCache).setOnClickListener((view -> onClickClearCache(view)));
+    }
+
+    private void bindPlaybackOptions() {
+        String auto = ProjectorSettings.isX3() && Hawk.get(HawkConfig.PLAY_PROFILE, ProjectorSettings.DEFAULT_MODE) == PlaybackProfile.AUTO
+                ? "自动（X3）" : "自动";
+        bindChoice(R.id.tvPlaybackProfile, "播放方案", HawkConfig.PLAY_PROFILE,
+                Arrays.asList(auto, "坚果 X3", "原版缓冲"));
+        List<String> queues = android.os.Build.VERSION.SDK_INT >= 23
+                ? Arrays.asList("自动", "同步", "异步") : Arrays.asList("自动", "同步");
+        bindChoice(R.id.tvCodecQueue, "EXO 解码队列", HawkConfig.EXO_QUEUE, queues);
+    }
+
+    private void bindChoice(int id, String label, String key, List<String> options) {
+        TextView row = findViewById(id);
+        int saved = Hawk.get(key, HawkConfig.PLAY_PROFILE.equals(key) ? ProjectorSettings.DEFAULT_MODE : 0);
+        int selected = saved >= 0 && saved < options.size() ? saved : 0;
+        row.setText(label + "  " + options.get(selected));
+        row.setOnClickListener(v -> {
+            SelectDialog<String> dialog = new SelectDialog<>(mActivity);
+            dialog.setTip(label + "（下次播放生效）");
+            dialog.setAdapter(new SelectDialogAdapter.SelectDialogInterface<String>() {
+                @Override
+                public void click(String value, int pos) {
+                    Hawk.put(key, pos);
+                    dialog.dismiss();
+                    bindPlaybackOptions();
+                    tvRender.setText(PlayerHelper.getRenderName(ProjectorSettings.renderType()));
+                    tvShowPreviewText.setText(ProjectorSettings.showPreview() ? "开启" : "关闭");
+                    tvDanmuOpenText.setText(DanmuHelper.isOpen() ? "开启" : "关闭");
+                }
+
+                @Override
+                public String getDisplay(String value) {
+                    return value;
+                }
+            }, SelectDialogAdapter.stringDiff, options, selected);
+            dialog.show();
+        });
     }
 
     private void restartAppAfterConfigChanged() {

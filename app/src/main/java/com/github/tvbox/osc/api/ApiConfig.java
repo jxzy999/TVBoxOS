@@ -46,13 +46,10 @@ import com.orhanobut.hawk.Hawk;
 
 import org.json.JSONObject;
 
-import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.net.URLDecoder;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -188,138 +185,86 @@ public class ApiConfig {
         return configUrl;
     }
     public void loadConfig(boolean useCache, LoadConfigCallback callback, Activity activity) {
-        String apiUrl = Hawk.get(HawkConfig.API_URL, "");
-        if (apiUrl.isEmpty()) {
-            callback.error("-1");
-            return;
-        }
-        File cache = new File(App.getInstance().getFilesDir().getAbsolutePath() + "/" + MD5.encode(apiUrl));
-        if (useCache && cache.exists()) {
-            try {
-                String json = readConfigFile(cache);
-                if (switchApiCollectionIfNeeded(apiUrl, json)) {
-                    loadConfig(false, callback, activity);
-                    return;
-                }
-                clearApiLinesIfUnmatched(apiUrl);
-                parseJson(apiUrl, json);
-                callback.success();
-                return;
-            } catch (Throwable th) {
-                th.printStackTrace();
-            }
-        }
-        String configUrl=configUrl(apiUrl);
-
-        final String configKey = TempKey;
-
-        fetchConfigAsync(apiUrl, configUrl, configKey, new ConfigFetchCallback() {
-            @Override
-            public void success(String json) {
-                try {
-//                            LOG.longI("echo-ConfigJson", json);
-                    if (switchApiCollectionIfNeeded(apiUrl, json)) {
-                        FileUtils.saveCache(cache,json);
-                        loadConfig(false, callback, activity);
-                        return;
-                    }
-                    clearApiLinesIfUnmatched(apiUrl);
-                    parseJson(apiUrl, json);
-                    FileUtils.saveCache(cache,json);
-                    callback.success();
-                } catch (Throwable th) {
-                    th.printStackTrace();
-                    callback.error("配置解析失败");
-                }
-            }
-
-            @Override
-            public void error(String error) {
-                if (cache.exists()) {
-                    try {
-                        String json = readConfigFile(cache);
-                        if (switchApiCollectionIfNeeded(apiUrl, json)) {
-                            loadConfig(false, callback, activity);
-                            return;
-                        }
-                        clearApiLinesIfUnmatched(apiUrl);
-                        parseJson(apiUrl, json);
-                        callback.success();
-                        return;
-                    } catch (Throwable th) {
-                        th.printStackTrace();
-                    }
-                }
-                callback.error("拉取配置失败\n" + error);
-            }
-        });
+        loadConfig(Hawk.get(HawkConfig.API_URL, ""), useCache, false, callback, activity, new ArrayList<>());
     }
 
     public void loadLiveConfig(boolean useCache, LoadConfigCallback callback) {
-        String apiUrl = Hawk.get(HawkConfig.LIVE_API_URL, "");
-        if (apiUrl.isEmpty()) {
-            apiUrl = Hawk.get(HawkConfig.API_URL, "");
-        }
+        String url = Hawk.get(HawkConfig.LIVE_API_URL, "");
+        if (url.isEmpty()) url = Hawk.get(HawkConfig.API_URL, "");
+        loadConfig(url, useCache, true, callback, null, new ArrayList<>());
+    }
+
+    private void loadConfig(String apiUrl, boolean useCache, boolean live,
+                            LoadConfigCallback callback, Activity activity, ArrayList<String> path) {
         if (apiUrl.isEmpty()) {
             callback.error("-1");
             return;
         }
-        final String liveApiUrl = apiUrl;
-        String liveApiConfigUrl = configUrl(liveApiUrl);
-        final String liveConfigKey = TempKey;
-        File live_cache = new File(App.getInstance().getFilesDir().getAbsolutePath() + "/" + MD5.encode(liveApiUrl));
-        LOG.i("echo-load live config "+liveApiUrl);
-        if (useCache && live_cache.exists()) {
-            try {
-                parseLiveConfigContent(liveApiUrl, live_cache);
-                if (hasLiveConfigResult()) {
-                    loadedLiveConfigUrl = liveApiUrl;
-                    callback.success();
-                    return;
-                }
-            } catch (Throwable th) {
-                th.printStackTrace();
+        path.add(apiUrl);
+        File file = new File(App.getInstance().getFilesDir(), MD5.encode(apiUrl));
+        ConfigCache cache = new ConfigCache(file, live, json -> {
+            if (live) {
+                parseLiveConfigContent(apiUrl, json);
+                if (liveChannelGroupList.isEmpty()) return ConfigCache.Result.INVALID;
+                loadedLiveConfigUrl = apiUrl;
+            } else {
+                if (switchApiCollectionIfNeeded(apiUrl, json, path)) return ConfigCache.Result.COLLECTION;
+                parseJson(apiUrl, json);
+                clearApiLinesIfUnmatched(apiUrl);
+            }
+            return ConfigCache.Result.READY;
+        });
+
+        if (useCache) {
+            ConfigCache.Result result = cache.restore();
+            if (result != ConfigCache.Result.INVALID) {
+                configReady(result, callback, activity, path);
+                return;
             }
         }
-        fetchConfigAsync(liveApiUrl, liveApiConfigUrl, liveConfigKey, new ConfigFetchCallback() {
+        String label = live ? "直播配置" : "配置";
+        ConfigFetchCallback fetch = new ConfigFetchCallback() {
             @Override
             public void success(String json) {
-                try {
-                    parseLiveConfigContent(liveApiUrl, json);
-                    if (!hasLiveConfigResult()) {
-                        callback.error("直播配置解析失败");
-                        return;
-                    }
-                    loadedLiveConfigUrl = liveApiUrl;
-                    FileUtils.saveCache(live_cache, json);
-                    callback.success();
-                } catch (Throwable th) {
-                    th.printStackTrace();
-                    callback.error("直播配置解析失败");
+                ConfigCache.Result result = cache.update(json);
+                if (result == ConfigCache.Result.INVALID) {
+                    recover(label + "解析失败");
+                } else {
+                    configReady(result, callback, activity, path);
                 }
             }
 
             @Override
             public void error(String error) {
-                if (live_cache.exists()) {
-                    try {
-                        parseLiveConfigContent(liveApiUrl, live_cache);
-                        if (hasLiveConfigResult()) {
-                            loadedLiveConfigUrl = liveApiUrl;
-                            callback.success();
-                            return;
-                        }
-                    } catch (Throwable th) {
-                        th.printStackTrace();
-                    }
-                }
-                callback.error("直播配置拉取失败");
+                recover(live ? "直播配置拉取失败" : "拉取配置失败\n" + error);
             }
-        });
+
+            private void recover(String error) {
+                ConfigCache.Result result = cache.restore();
+                if (result == ConfigCache.Result.INVALID) {
+                    callback.error(error);
+                } else {
+                    callback.notice(label + "更新失败，已使用上次的配置");
+                    configReady(result, callback, activity, path);
+                }
+            }
+        };
+        String requestUrl;
+        try {
+            requestUrl = configUrl(apiUrl);
+        } catch (RuntimeException e) {
+            fetch.error("地址格式错误");
+            return;
+        }
+        fetchConfigAsync(apiUrl, requestUrl, TempKey, fetch);
     }
 
-    private boolean hasLiveConfigResult() {
-        return liveChannelGroupList != null && !liveChannelGroupList.isEmpty();
+    private void configReady(ConfigCache.Result result, LoadConfigCallback callback, Activity activity, ArrayList<String> path) {
+        if (result == ConfigCache.Result.COLLECTION) {
+            loadConfig(Hawk.get(HawkConfig.API_URL, ""), false, false, callback, activity, path);
+        } else {
+            callback.success();
+        }
     }
 
     public boolean shouldReloadLiveConfig() {
@@ -630,39 +575,19 @@ public class ApiConfig {
         });
     }
 
-    private void parseJson(String apiUrl, File f) throws Throwable {
-        parseJson(apiUrl, readConfigFile(f));
-    }
-
-    private String readConfigFile(File f) throws Throwable {
-        BufferedReader bReader = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"));
-        StringBuilder sb = new StringBuilder();
-        String s = "";
-        while ((s = bReader.readLine()) != null) {
-            sb.append(s + "\n");
-        }
-        bReader.close();
-        return sb.toString();
-    }
-
-    private boolean switchApiCollectionIfNeeded(String apiUrl, String jsonStr) {
+    private boolean switchApiCollectionIfNeeded(String apiUrl, String jsonStr, ArrayList<String> path) {
         ArrayList<String> apiLines = parseApiCollection(jsonStr);
         if (apiLines.isEmpty()) {
             return false;
         }
         String firstApi = HistoryHelper.getApiLineUrl(apiLines.get(0));
-        if (TextUtils.isEmpty(firstApi) || firstApi.equals(apiUrl)) {
+        if (TextUtils.isEmpty(firstApi) || path.contains(firstApi) || path.size() >= 8) {
             return false;
         }
         Hawk.put(HawkConfig.API_LINE_LIST, apiLines);
         Hawk.put(HawkConfig.API_LINE_SOURCE, apiUrl);
-        Hawk.put(HawkConfig.API_URL, firstApi);
+        HistoryHelper.switchApi(apiUrl, firstApi);
         HistoryHelper.setApiHistory(apiUrl);
-        String liveApiUrl = Hawk.get(HawkConfig.LIVE_API_URL, "");
-        if (TextUtils.isEmpty(liveApiUrl) || liveApiUrl.equals(apiUrl)) {
-            Hawk.put(HawkConfig.LIVE_API_URL, firstApi);
-            HistoryHelper.setLiveApiHistory(firstApi);
-        }
         return true;
     }
 
@@ -716,6 +641,9 @@ public class ApiConfig {
     private void resetConfigData() {
         clearSpiderCache();
         currentPlaySourceKey = "";
+        mHomeSource = null;
+        mDefaultParse = null;
+        loadedLiveConfigUrl = "";
         sourceBeanList.clear();
         liveChannelGroupList.clear();
         parseBeanList.clear();
@@ -738,8 +666,11 @@ public class ApiConfig {
 
     private static  String jarCache ="true";
     private void parseJson(String apiUrl, String jsonStr) {
+        JsonObject infoJson = ConfigDocument.parse(jsonStr);
+        String liveUrl = Hawk.get(HawkConfig.LIVE_API_URL, "");
+        boolean useMainLives = liveUrl.isEmpty() || apiUrl.equals(liveUrl);
+        int liveIndex = useMainLives ? ConfigDocument.liveIndex(infoJson, getLiveGroupIndex()) : -1;
         resetConfigData();
-        JsonObject infoJson = gson.fromJson(jsonStr, JsonObject.class);
         // spider
         spider = DefaultConfig.safeJsonString(infoJson, "spider", "");
         jarCache = DefaultConfig.safeJsonString(infoJson, "jarCache", "true");
@@ -750,10 +681,6 @@ public class ApiConfig {
         SourceBean firstSite = null;
         for (JsonElement opt : infoJson.get("sites").getAsJsonArray()) {
             JsonObject obj = (JsonObject) opt;
-            if (!obj.has("key") || !obj.has("type") || !obj.has("api")) {
-                LOG.i("echo-skip incomplete site config: " + obj);
-                continue;
-            }
             SourceBean sb = new SourceBean();
             String siteKey = obj.get("key").getAsString().trim();
             sb.setKey(siteKey);
@@ -820,35 +747,10 @@ public class ApiConfig {
         }
 
         // 直播源
-        String live_api_url=Hawk.get(HawkConfig.LIVE_API_URL,"");
-        if(live_api_url.isEmpty() || apiUrl.equals(live_api_url)){
+        if (useMainLives) {
             LOG.i("echo-load-config_live");
             initLiveSettings();
-            if(infoJson.has("lives")){
-                JsonArray lives_groups=infoJson.get("lives").getAsJsonArray();
-                int live_group_index=getLiveGroupIndex();
-                if(live_group_index>lives_groups.size()-1)live_group_index=0;
-                Hawk.put(HawkConfig.LIVE_GROUP_LIST,lives_groups);
-                //加载多源配置
-                try {
-                    ArrayList<LiveSettingItem> liveSettingItemList = new ArrayList<>();
-                    for (int i=0; i< lives_groups.size();i++) {
-                        JsonObject jsonObject = lives_groups.get(i).getAsJsonObject();
-                        String name = jsonObject.has("name")?jsonObject.get("name").getAsString():"线路"+(i+1);
-                        LiveSettingItem liveSettingItem = new LiveSettingItem();
-                        liveSettingItem.setItemIndex(i);
-                        liveSettingItem.setItemName(name);
-                        liveSettingItemList.add(liveSettingItem);
-                    }
-                    liveSettingGroupList.get(5).setLiveSettingItems(liveSettingItemList);
-                } catch (Exception e) {
-                    // 捕获任何可能发生的异常
-                    e.printStackTrace();
-                }
-
-                JsonObject livesOBJ = lives_groups.get(live_group_index).getAsJsonObject();
-                loadLiveApi(livesOBJ);
-            }
+            if (liveIndex >= 0) loadLiveGroups(infoJson.getAsJsonArray("lives"), liveIndex);
         }
 
         myHosts = new HashMap<>();
@@ -866,8 +768,8 @@ public class ApiConfig {
         loadProxyRules(infoJson);
 
         //video parse rule for host
+        VideoParseRuler.clearRule();
         if (infoJson.has("rules")) {
-            VideoParseRuler.clearRule();
             for(JsonElement oneHostRule : infoJson.getAsJsonArray("rules")) {
                 JsonObject obj = (JsonObject) oneHostRule;
                 //嗅探过滤规则
@@ -995,31 +897,21 @@ public class ApiConfig {
         }
         LOG.i("echo-default-config-----------load");
     }
-    private void parseLiveConfigContent(String apiUrl, File f) throws Throwable {
-        BufferedReader bReader = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"));
-        StringBuilder sb = new StringBuilder();
-        String s = "";
-        while ((s = bReader.readLine()) != null) {
-            sb.append(s + "\n");
-        }
-        bReader.close();
-        parseLiveConfigContent(apiUrl, sb.toString());
-    }
 
     private void parseLiveConfigContent(String apiUrl, String content) {
-        String jsonContent = trimJsonObject(content);
-        if (!TextUtils.isEmpty(jsonContent)) {
+        JsonObject root = null;
+        String json = trimJsonObject(content);
+        if (json.startsWith("{")) {
             try {
-                JsonObject infoJson = gson.fromJson(jsonContent, JsonObject.class);
-                if (infoJson != null && infoJson.has("lives")) {
-                    parseLiveJson(apiUrl, jsonContent);
-                    return;
-                }
-            } catch (Throwable ignored) {
+                root = gson.fromJson(json, JsonObject.class);
+            } catch (RuntimeException ignored) {
+                // M3U / TXT 也可能包含花括号。
             }
         }
-        if (isLiveJsonContent(content)) {
-            parseLiveJson(apiUrl, jsonContent);
+        if (root != null && root.has("lives")) {
+            parseLiveJson(root);
+        } else if (isLiveJsonContent(content)) {
+            throw new IllegalArgumentException("Invalid live config");
         } else {
             parseLiveText(apiUrl, content);
         }
@@ -1033,6 +925,15 @@ public class ApiConfig {
     }
 
     private void parseLiveText(String apiUrl, String content) {
+        JsonArray livesArray = TxtSubscribe.parseToJsonArray(content);
+        boolean hasChannels = false;
+        for (JsonElement group : livesArray) {
+            if (group.getAsJsonObject().getAsJsonArray("channels").size() > 0) {
+                hasChannels = true;
+                break;
+            }
+        }
+        if (!hasChannels) throw new IllegalArgumentException("No live channels");
         liveChannelGroupList.clear();
         liveSpider = "";
         currentLiveSpider = "";
@@ -1042,7 +943,6 @@ public class ApiConfig {
         Hawk.put(HawkConfig.EPG_URL, extractLiveTextEpg(content));
         Hawk.put(HawkConfig.LIVE_PLAY_TYPE, Hawk.get(HawkConfig.PLAY_TYPE, 2));
         Hawk.put(HawkConfig.LIVE_WEB_HEADER, null);
-        JsonArray livesArray = TxtSubscribe.parseToJsonArray(content);
         loadLives(livesArray);
         LOG.i("echo-live-text-config-----------load:" + apiUrl);
     }
@@ -1074,39 +974,28 @@ public class ApiConfig {
     }
 
     private String liveSpider="";
-    private void parseLiveJson(String apiUrl, String jsonStr) {
-        liveChannelGroupList.clear();
-        JsonObject infoJson = gson.fromJson(jsonStr, JsonObject.class);
-        // spider
-        liveSpider = DefaultConfig.safeJsonString(infoJson, "spider", "");
-        // 直播源
-        initLiveSettings();
-        if(infoJson.has("lives")){
-            JsonArray lives_groups=infoJson.get("lives").getAsJsonArray();
-
-            int live_group_index=getLiveGroupIndex();
-            if(live_group_index>lives_groups.size()-1)live_group_index=0;
-            Hawk.put(HawkConfig.LIVE_GROUP_LIST,lives_groups);
-            //加载多源配置
-            try {
-                ArrayList<LiveSettingItem> liveSettingItemList = new ArrayList<>();
-                for (int i=0; i< lives_groups.size();i++) {
-                    JsonObject jsonObject = lives_groups.get(i).getAsJsonObject();
-                    String name = jsonObject.has("name")?jsonObject.get("name").getAsString():"线路"+(i+1);
-                    LiveSettingItem liveSettingItem = new LiveSettingItem();
-                    liveSettingItem.setItemIndex(i);
-                    liveSettingItem.setItemName(name);
-                    liveSettingItemList.add(liveSettingItem);
-                }
-                liveSettingGroupList.get(5).setLiveSettingItems(liveSettingItemList);
-            } catch (Exception e) {
-                // 捕获任何可能发生的异常
-                e.printStackTrace();
-            }
-
-            JsonObject livesOBJ = lives_groups.get(live_group_index).getAsJsonObject();
-            loadLiveApi(livesOBJ);
+    private void loadLiveGroups(JsonArray groups, int index) {
+        Hawk.put(HawkConfig.LIVE_GROUP_LIST, groups);
+        ArrayList<LiveSettingItem> items = new ArrayList<>();
+        for (int i = 0; i < groups.size(); i++) {
+            if (!groups.get(i).isJsonObject()) continue;
+            JsonObject group = groups.get(i).getAsJsonObject();
+            LiveSettingItem item = new LiveSettingItem();
+            item.setItemIndex(i);
+            item.setItemName(DefaultConfig.safeJsonString(group, "name", "线路" + (i + 1)));
+            items.add(item);
         }
+        liveSettingGroupList.get(5).setLiveSettingItems(items);
+        loadLiveApi(groups.get(index).getAsJsonObject());
+    }
+
+    private void parseLiveJson(JsonObject infoJson) {
+        int liveIndex = ConfigDocument.liveIndex(infoJson, getLiveGroupIndex());
+        if (liveIndex < 0) throw new IllegalArgumentException("No live sources");
+        liveChannelGroupList.clear();
+        liveSpider = DefaultConfig.safeJsonString(infoJson, "spider", "");
+        initLiveSettings();
+        loadLiveGroups(infoJson.getAsJsonArray("lives"), liveIndex);
 
         myHosts = new HashMap<>();
         if (infoJson.has("hosts")) {

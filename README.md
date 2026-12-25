@@ -1,7 +1,8 @@
-<<<<<<<<<<<<<<json接口示例>>>>>>>>>>>>>
-# TVBox
+# TVBox X3
 
-=== Source Code - Editing the app default settings ===
+本分支针对 2018 年款坚果 X3 4K 投影仪优化。开发前请查看[目标设备参数、播放策略与真机验收表](docs/JMGO-X3.md)。
+
+## JSON 接口示例
 
     //searchable:搜索开关	        0:关闭 1:启用
     //filterable:首页可选	        0:否 1:是

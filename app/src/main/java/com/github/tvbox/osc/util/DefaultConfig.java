@@ -140,8 +140,12 @@ public class DefaultConfig {
         if (TextUtils.isEmpty(path)) {
             return false;
         }
-        if (snifferMatch.matcher(url).find()) return true;
-        return false;
+        // Fast path for direct URLs, including short LAN hosts and mixed-case extensions.
+        if ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme())) {
+            if (path.regionMatches(true, path.length() - 4, ".mp4", 0, 4)
+                    || path.regionMatches(true, path.length() - 5, ".m3u8", 0, 5)) return true;
+        }
+        return snifferMatch.matcher(url).find();
     }
 
 

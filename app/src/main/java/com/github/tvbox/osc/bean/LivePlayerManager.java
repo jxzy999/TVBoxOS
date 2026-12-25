@@ -2,6 +2,7 @@ package com.github.tvbox.osc.bean;
 
 import androidx.annotation.NonNull;
 
+import com.github.tvbox.osc.player.ProjectorSettings;
 import com.github.tvbox.osc.util.HawkConfig;
 import com.github.tvbox.osc.util.LOG;
 import com.github.tvbox.osc.util.PlayerHelper;
@@ -23,7 +24,7 @@ public class LivePlayerManager {
                 defaultPlayerConfig.put("pl", 2);
             }
             defaultPlayerConfig.put("ijk", Hawk.get(HawkConfig.IJK_CODEC, "硬解码"));
-            defaultPlayerConfig.put("pr", Hawk.get(HawkConfig.PLAY_RENDER, 0));
+            defaultPlayerConfig.put("pr", ProjectorSettings.renderType());
             defaultPlayerConfig.put("sc", Hawk.get(HawkConfig.LIVE_PLAY_SCALE, 0));
         } catch (JSONException e) {
             e.printStackTrace();
@@ -32,7 +33,7 @@ public class LivePlayerManager {
     }
 
     public void getDefaultLiveChannelPlayer(VideoView videoView) {
-        PlayerHelper.updateCfg(videoView, defaultPlayerConfig);
+        PlayerHelper.updateLiveCfg(videoView, defaultPlayerConfig);
         try {
             currentPlayerConfig = new JSONObject(defaultPlayerConfig.toString());
         } catch (JSONException e) {
@@ -85,13 +86,12 @@ public class LivePlayerManager {
                     break;
                 case 2:
                     playerConfig.put("pl", 2);
-                    playerConfig.put("ijk", "软解码");
                     break;
             }
         } catch (JSONException e) {
             e.printStackTrace();
         }
-        PlayerHelper.updateCfg(videoView, playerConfig);
+        PlayerHelper.updateLiveCfg(videoView, playerConfig);
 
         try {
             defaultPlayerConfig.put("pl", playerConfig.getInt("pl"));
@@ -124,7 +124,7 @@ public class LivePlayerManager {
             LOG.i("echo-liveSwitchPlayer error: " + e.getMessage());
             return false;
         }
-        PlayerHelper.updateCfg(videoView, playerConfig);
+        PlayerHelper.updateLiveCfg(videoView, playerConfig);
 
         currentPlayerConfig = playerConfig;
         return true;

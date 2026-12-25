@@ -1,0 +1,19 @@
+// 仅影响显式通过 -I 启动的当前构建。
+allprojects {
+    afterEvaluate { p ->
+        p.repositories.removeAll { it.hasProperty('url') && it.url.host == '4thline.org' }
+        if (p.path == ':app') {
+            def deps = p.configurations.implementation.dependencies
+            def original = deps.findAll { dep ->
+                dep.group == 'org.fourthline.cling' && dep.version == '2.1.2' &&
+                        dep.name in ['cling-core', 'cling-support']
+            }
+            def jar = p.rootProject.file('build/cling/output/libs/cling-android.jar')
+            if (original.size() != 2 || !jar.isFile()) {
+                throw new GradleException('Cling 版本或产物不匹配，请检查 scripts/build-with-cling.sh')
+            }
+            deps.removeAll(original)
+            p.dependencies.add('implementation', p.files(jar))
+        }
+    }
+}

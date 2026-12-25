@@ -29,7 +29,6 @@ import org.greenrobot.eventbus.EventBus;
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayInputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -149,6 +148,9 @@ public class RemoteServer extends NanoHTTPD {
             if (fileName.indexOf('?') >= 0) {
                 fileName = fileName.substring(0, fileName.indexOf('?'));
             }
+            if (fileName.startsWith("/file/") && (session.getMethod() == Method.GET || session.getMethod() == Method.HEAD)) {
+                return serveLocalFile(session, fileName.substring(6));
+            }
             if (session.getMethod() == Method.GET) {
                 if (isProxyRequest(fileName, session.getParms())) {
                     return handleProxy(session);
@@ -167,25 +169,7 @@ public class RemoteServer extends NanoHTTPD {
                     progress.addProperty("progress", transferProgress);
                     return NanoHTTPD.newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", progress.toString());
                 }
-                if (fileName.startsWith("/file/")) {
-                    try {
-                        String f = fileName.substring(6);
-                        String root = Environment.getExternalStorageDirectory().getAbsolutePath();
-                        String file = root + "/" + f;
-                        File localFile = new File(file);
-                        if (localFile.exists()) {
-                            if (localFile.isFile()) {
-                                return NanoHTTPD.newChunkedResponse(NanoHTTPD.Response.Status.OK, "application/octet-stream", new FileInputStream(localFile));
-                            } else {
-                                return NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.OK, NanoHTTPD.MIME_PLAINTEXT, fileList(root, f));
-                            }
-                        } else {
-                            return NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.INTERNAL_ERROR, NanoHTTPD.MIME_PLAINTEXT, "File " + file + " not found!");
-                        }
-                    } catch (Throwable th) {
-                        return NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.INTERNAL_ERROR, NanoHTTPD.MIME_PLAINTEXT, th.getMessage());
-                    }
-                } else if (fileName.equals("/dns-query")) {
+                if (fileName.equals("/dns-query")) {
                     String name = session.getParms().get("name");
                     byte[] rs = null;
                     try {
@@ -255,6 +239,9 @@ public class RemoteServer extends NanoHTTPD {
                         return process.doResponse(session, fileName, session.getParms(), files);
                     }
                 }
+                if (fileName.equals("/transfer/upload")) {
+                    return transferUpload(safeTransferName(session.getParms().get("name")), files);
+                }
                 try {
                     Map<String, String> params = session.getParms();
                     if (fileName.equals("/transfer/progress")) {
@@ -262,24 +249,6 @@ public class RemoteServer extends NanoHTTPD {
                         try { transferProgress = Math.max(0, Math.min(100, Integer.parseInt(params.get("progress")))); }
                         catch (Throwable ignored) { transferProgress = 0; }
                         return NanoHTTPD.newFixedLengthResponse(Response.Status.OK, NanoHTTPD.MIME_PLAINTEXT, "OK");
-                    } else if (fileName.equals("/transfer/upload")) {
-                        String name = safeTransferName(params.get("name"));
-                        for (String k : files.keySet()) {
-                            if ("file".equals(k) || k.startsWith("files-")) {
-                                String tmpFile = files.get(k);
-                                File tmp = new File(tmpFile);
-                                if (!name.isEmpty() && tmp.exists()) {
-                                    synchronized (RemoteServer.class) {
-                                        File target = uniqueTransferFile(name);
-                                        target.createNewFile();
-                                        FileUtils.copyFile(tmp, target);
-                                    }
-                                    transferProgress = 100;
-                                }
-                                if (tmp.exists()) tmp.delete();
-                            }
-                        }
-                        return NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.OK, NanoHTTPD.MIME_PLAINTEXT, "OK");
                     } else if (fileName.equals("/transfer/delete")) {
                         String name = safeTransferName(params.get("name"));
                         if (!name.isEmpty()) {
@@ -348,6 +317,26 @@ public class RemoteServer extends NanoHTTPD {
         return getRequestList.get(0).doResponse(session, "", null, null);
     }
 
+    private Response serveLocalFile(IHTTPSession session, String path) {
+        try {
+            File root = Environment.getExternalStorageDirectory().getCanonicalFile();
+            File file = new File(root, path).getCanonicalFile();
+            if (!file.equals(root) && !file.getPath().startsWith(root.getPath() + File.separator)) {
+                return newFixedLengthResponse(Response.Status.FORBIDDEN, "application/octet-stream", "");
+            }
+            if (file.isFile()) return FileDownload.serve(file, session);
+            if (!file.isDirectory()) return newFixedLengthResponse(Response.Status.NOT_FOUND, "application/octet-stream", "");
+            if (session.getMethod() == Method.HEAD) {
+                Response response = newFixedLengthResponse(Response.Status.METHOD_NOT_ALLOWED, "application/octet-stream", "");
+                response.addHeader("Allow", "GET");
+                return response;
+            }
+            return createPlainTextResponse(Response.Status.OK, fileList(root.getPath(), path));
+        } catch (IOException | SecurityException e) {
+            return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "application/octet-stream", "");
+        }
+    }
+
     public static File getTransferDirectory() {
         File dir = new File(Environment.getExternalStorageDirectory(), "TVBox/Transfer");
         if (!dir.exists()) dir.mkdirs();
@@ -364,19 +353,27 @@ public class RemoteServer extends NanoHTTPD {
         return name.replaceAll("[^a-zA-Z0-9._\\-一-龥() ]", "_");
     }
 
-    private static synchronized File uniqueTransferFile(String name) {
-        File directory = getTransferDirectory();
-        File target = new File(directory, name);
-        if (!target.exists()) return target;
-        int dot = name.lastIndexOf('.');
-        String base = dot > 0 ? name.substring(0, dot) : name;
-        String extension = dot > 0 ? name.substring(dot) : "";
-        int index = 1;
-        do {
-            target = new File(directory, base + " (" + index + ")" + extension);
-            index++;
-        } while (target.exists());
-        return target;
+    private Response transferUpload(String name, Map<String, String> files) {
+        File saved = null;
+        try {
+            if (!name.isEmpty()) {
+                for (Map.Entry<String, String> part : files.entrySet()) {
+                    if ("file".equals(part.getKey()) || part.getKey().startsWith("files-")) {
+                        saved = TransferStore.save(getTransferDirectory(), name, part.getValue());
+                    }
+                }
+            }
+        } catch (IOException | SecurityException e) {
+            transferProgress = 0;
+            return createPlainTextResponse(Response.Status.INTERNAL_ERROR, "Cannot save upload");
+        }
+        if (saved == null) {
+            transferProgress = 0;
+            return createPlainTextResponse(Response.Status.BAD_REQUEST, "Missing file or name");
+        }
+        transferProgressName = saved.getName();
+        transferProgress = 100;
+        return createPlainTextResponse(Response.Status.OK, "OK");
     }
 
     private Response transferFiles() {
