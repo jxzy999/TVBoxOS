@@ -5,9 +5,12 @@ import android.net.Uri;
 import android.util.Base64;
 import android.util.Log;
 
+import androidx.annotation.OptIn;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.common.util.UriUtil;
+
 import com.chaquo.python.PyObject;
 import com.github.catvod.crawler.Spider;
-import com.google.android.exoplayer2.util.UriUtil;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -20,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+@OptIn(markerClass = UnstableApi.class)
 public class PythonSpider extends Spider {
     PyObject app;
     PyObject pySpider;

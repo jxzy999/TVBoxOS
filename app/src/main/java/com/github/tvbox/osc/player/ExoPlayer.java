@@ -6,39 +6,44 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Pair;
 
+import androidx.annotation.OptIn;
+import androidx.media3.common.C;
+import androidx.media3.common.Format;
+import androidx.media3.common.MimeTypes;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.common.Timeline;
+import androidx.media3.common.TrackSelectionOverride;
+import androidx.media3.common.Tracks;
+import androidx.media3.common.text.Cue;
+import androidx.media3.common.text.CueGroup;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.DecoderCounters;
+import androidx.media3.exoplayer.DefaultLoadControl;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
+import androidx.media3.exoplayer.ExoPlaybackException;
+import androidx.media3.exoplayer.ForwardingRenderer;
+import androidx.media3.exoplayer.Renderer;
+import androidx.media3.exoplayer.RendererConfiguration;
+import androidx.media3.exoplayer.RenderersFactory;
+import androidx.media3.exoplayer.analytics.AnalyticsListener;
+import androidx.media3.exoplayer.source.MediaSource;
+import androidx.media3.exoplayer.source.SampleStream;
+import androidx.media3.exoplayer.text.TextOutput;
+import androidx.media3.exoplayer.text.TextRenderer;
+
 import com.github.tvbox.osc.util.AudioTrackMemory;
 import com.github.tvbox.osc.util.LOG;
-import com.google.android.exoplayer2.C;
-import com.google.android.exoplayer2.DefaultLoadControl;
-import com.google.android.exoplayer2.DefaultRenderersFactory;
-import com.google.android.exoplayer2.Format;
-import com.google.android.exoplayer2.PlaybackException;
-import com.google.android.exoplayer2.Player;
-import com.google.android.exoplayer2.Renderer;
-import com.google.android.exoplayer2.RenderersFactory;
-import com.google.android.exoplayer2.Tracks;
-import com.google.android.exoplayer2.analytics.AnalyticsListener;
-import com.google.android.exoplayer2.decoder.DecoderCounters;
-import com.google.android.exoplayer2.source.TrackGroup;
-import com.google.android.exoplayer2.source.TrackGroupArray;
-import com.google.android.exoplayer2.text.Cue;
-import com.google.android.exoplayer2.text.CueGroup;
-import com.google.android.exoplayer2.text.TextOutput;
-import com.google.android.exoplayer2.trackselection.DefaultTrackSelector;
-import com.google.android.exoplayer2.trackselection.MappingTrackSelector;
-import com.google.android.exoplayer2.util.MimeTypes;
+import com.github.tvbox.osc.util.SubtitleHelper;
 
 import java.util.ArrayList;
-import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 import xyz.doikki.videoplayer.exo.ExoMediaPlayer;
 
+@OptIn(markerClass = UnstableApi.class)
 public class ExoPlayer extends ExoMediaPlayer {
 
     private static final long BUFFERING_TIMEOUT_MS = 15_000;
@@ -172,6 +177,7 @@ public class ExoPlayer extends ExoMediaPlayer {
         resetBufferingRecovery();
         defaultSubtitleTrackSelected = false;
         defaultSubtitleTrackSelectionClosed = false;
+        setInternalSubtitleDelay(SubtitleHelper.getTimeDelay());
         decoderName = "未知";
         dataSourceStartMs = SystemClock.elapsedRealtime();
         super.setDataSource(path, headers);
@@ -247,17 +253,13 @@ public class ExoPlayer extends ExoMediaPlayer {
             logBufferingDecoder("release", "video", mInternalPlayer.getVideoFormat(),
                     mInternalPlayer.getVideoDecoderCounters());
         }
+        onCuesListener = null;
         super.release();
         bufferingHandler = null;
     }
 
     private RenderersFactory buildRenderersFactory(Context context, int queue) {
-        DefaultRenderersFactory factory = new SubtitleOffsetRenderersFactory(context, new SubtitleDelayProvider() {
-            @Override
-            public long getDelayUs() {
-                return internalSubtitleDelayUs;
-            }
-        })
+        DefaultRenderersFactory factory = new SubtitleOffsetRenderersFactory(context)
                 .setEnableDecoderFallback(true)
                 .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
         if (queue == PlaybackProfile.SYNC) {
@@ -268,52 +270,49 @@ public class ExoPlayer extends ExoMediaPlayer {
         return factory;
     }
 
+    public boolean isAudioOnly() {
+        if (mInternalPlayer == null) return false;
+        Tracks tracks = mInternalPlayer.getCurrentTracks();
+        // 不支持的视频轨会从菜单隐藏，但不能因此让电影进入后台音乐播放模式。
+        return tracks.containsType(C.TRACK_TYPE_AUDIO) && !tracks.containsType(C.TRACK_TYPE_VIDEO);
+    }
+
     public TrackInfo getTrackInfo() {
         TrackInfo data = new TrackInfo();
-        MappingTrackSelector.MappedTrackInfo mappedInfo = trackSelector.getCurrentMappedTrackInfo();
-        if (mappedInfo == null) return data;
-
-        for (int rendererIndex = 0; rendererIndex < mappedInfo.getRendererCount(); rendererIndex++) {
-            int type = mappedInfo.getRendererType(rendererIndex);
-            if (type != C.TRACK_TYPE_AUDIO && type != C.TRACK_TYPE_VIDEO && type != C.TRACK_TYPE_TEXT) continue;
-
-            TrackGroupArray groups = mappedInfo.getTrackGroups(rendererIndex);
-            for (int groupIndex = 0; groupIndex < groups.length; groupIndex++) {
-                TrackGroup group = groups.get(groupIndex);
-                for (int trackIndex = 0; trackIndex < group.length; trackIndex++) {
-                    Format fmt = group.getFormat(trackIndex);
-                    if (type == C.TRACK_TYPE_TEXT && isUndeclaredClosedCaptionTrack(fmt)) continue;
-                    String language = getLanguage(fmt);
-                    String detail = type == C.TRACK_TYPE_VIDEO ? getVideoName(fmt) : getName(fmt);
-                    TrackInfoBean bean = new TrackInfoBean();
-                    bean.language = language;
-                    bean.name = buildDisplayName(type == C.TRACK_TYPE_AUDIO ? "\u97f3\u8f68" : type == C.TRACK_TYPE_VIDEO ? "\u89c6\u8f68" : "\u5b57\u5e55",
-                            type == C.TRACK_TYPE_AUDIO ? data.getAudio().size() + 1 : type == C.TRACK_TYPE_VIDEO ? data.getVideo().size() + 1 : data.getSubtitle().size() + 1,
-                            language, detail);
-                    bean.renderId = rendererIndex;
-                    bean.trackGroupId = groupIndex;
-                    bean.trackId = trackIndex;
-                    bean.groupIndex = groupIndex;
-                    bean.index = trackIndex;
-                    bean.selected = isCurrentTrackSelected(fmt, type);
-                    bean.bitmapSubtitle = type == C.TRACK_TYPE_TEXT && isBitmapSubtitle(fmt);
-
-                    if (type == C.TRACK_TYPE_AUDIO) {
-                        data.addAudio(bean);
-                    } else if (type == C.TRACK_TYPE_VIDEO) {
-                        data.addVideo(bean);
-                    } else {
-                        data.addSubtitle(bean);
-                    }
-                }
-            }
-        }
+        if (mInternalPlayer == null) return data;
+        Tracks tracks = mInternalPlayer.getCurrentTracks();
+        addTracks(tracks, C.TRACK_TYPE_AUDIO, "音轨", data.getAudio());
+        addTracks(tracks, C.TRACK_TYPE_VIDEO, "视轨", data.getVideo());
+        addTracks(tracks, C.TRACK_TYPE_TEXT, "字幕", data.getSubtitle());
         return data;
     }
 
+    private void addTracks(Tracks tracks, int type, String label, List<TrackInfoBean> output) {
+        // AudioTrackMemory 记录的是同类轨道中的组号，不能用所有轨道组的全局下标。
+        int groupIndex = 0;
+        for (Tracks.Group group : tracks.getGroups()) {
+            if (group.getType() != type) continue;
+            for (int trackIndex = 0; trackIndex < group.length; trackIndex++) {
+                if (!group.isTrackSupported(trackIndex, true)) continue;
+                Format fmt = group.getTrackFormat(trackIndex);
+                if (type == C.TRACK_TYPE_TEXT && isUndeclaredClosedCaptionTrack(fmt)) continue;
+                TrackInfoBean bean = new TrackInfoBean();
+                bean.language = getLanguage(fmt);
+                String detail = type == C.TRACK_TYPE_VIDEO ? getVideoName(fmt) : getName(fmt);
+                bean.name = buildDisplayName(label, output.size() + 1, bean.language, detail);
+                bean.renderId = type;
+                bean.trackGroupId = bean.groupIndex = groupIndex;
+                bean.trackId = bean.index = trackIndex;
+                bean.selected = group.isTrackSelected(trackIndex);
+                bean.bitmapSubtitle = type == C.TRACK_TYPE_TEXT && isBitmapSubtitle(fmt);
+                output.add(bean);
+            }
+            groupIndex++;
+        }
+    }
+
     public void setTrack(int groupIndex, int trackIndex, String playKey) {
-        MappingTrackSelector.MappedTrackInfo mappedInfo = trackSelector.getCurrentMappedTrackInfo();
-        setTrack(findAudioRendererIndex(mappedInfo), groupIndex, trackIndex, playKey);
+        setTrack(C.TRACK_TYPE_AUDIO, groupIndex, trackIndex, playKey);
     }
 
     public void setTrack(TrackInfoBean track, String playKey) {
@@ -321,50 +320,29 @@ public class ExoPlayer extends ExoMediaPlayer {
         setTrack(track.renderId, track.trackGroupId, track.trackId, playKey);
     }
 
-    private void setTrack(int rendererIndex, int groupIndex, int trackIndex, String playKey) {
-        try {
-            MappingTrackSelector.MappedTrackInfo mappedInfo = trackSelector.getCurrentMappedTrackInfo();
-            if (mappedInfo == null) {
-                LOG.i("echo-setTrack: MappedTrackInfo is null");
-                return;
-            }
-            if (rendererIndex == C.INDEX_UNSET || rendererIndex < 0 || rendererIndex >= mappedInfo.getRendererCount()) {
-                LOG.i("echo-setTrack: No renderer found");
-                return;
-            }
-
-            TrackGroupArray groups = mappedInfo.getTrackGroups(rendererIndex);
-            if (!isTrackIndexValid(groups, groupIndex, trackIndex)) {
-                LOG.i("echo-setTrack: Invalid track index - group:" + groupIndex + ", track:" + trackIndex);
-                return;
-            }
-            DefaultTrackSelector.SelectionOverride override =
-                    new DefaultTrackSelector.SelectionOverride(groupIndex, trackIndex);
-            DefaultTrackSelector.Parameters.Builder builder = trackSelector.buildUponParameters();
-            builder.setRendererDisabled(rendererIndex, false);
-            builder.clearSelectionOverrides(rendererIndex);
-            builder.setSelectionOverride(rendererIndex, groups, override);
-            trackSelector.setParameters(builder.build());
-
-            if (mappedInfo.getRendererType(rendererIndex) == C.TRACK_TYPE_AUDIO && !playKey.isEmpty()) {
+    private void setTrack(int type, int groupIndex, int trackIndex, String playKey) {
+        if (mInternalPlayer == null || groupIndex < 0 || trackIndex < 0) return;
+        int index = 0;
+        for (Tracks.Group group : mInternalPlayer.getCurrentTracks().getGroups()) {
+            if (group.getType() != type) continue;
+            if (index++ != groupIndex) continue;
+            if (trackIndex >= group.length || !group.isTrackSupported(trackIndex, true)) return;
+            TrackSelectionOverride override = new TrackSelectionOverride(group.getMediaTrackGroup(), trackIndex);
+            mInternalPlayer.setTrackSelectionParameters(mInternalPlayer.getTrackSelectionParameters()
+                    .buildUpon()
+                    .setTrackTypeDisabled(type, false)
+                    .setOverrideForType(override)
+                    .build());
+            if (type == C.TRACK_TYPE_AUDIO && playKey != null && !playKey.isEmpty()) {
                 memory.save(playKey, groupIndex, trackIndex);
             }
-        } catch (Exception e) {
-            LOG.i("echo-setTrack error: " + e.getMessage());
+            return;
         }
     }
 
     public void loadDefaultTrack(String playKey) {
         Pair<Integer, Integer> pair = memory.exoLoad(playKey);
-        if (pair == null) return;
-
-        MappingTrackSelector.MappedTrackInfo mappedInfo = trackSelector.getCurrentMappedTrackInfo();
-        if (mappedInfo == null) return;
-
-        int audioRendererIndex = findAudioRendererIndex(mappedInfo);
-        if (audioRendererIndex == C.INDEX_UNSET) return;
-
-        setTrack(audioRendererIndex, pair.first, pair.second, "");
+        if (pair != null) setTrack(pair.first, pair.second, "");
     }
 
     public void loadDefaultSubtitleTrack() {
@@ -391,59 +369,32 @@ public class ExoPlayer extends ExoMediaPlayer {
 
     public void setOnCuesListener(OnCuesListener listener) {
         onCuesListener = listener;
+        // Media3 可能在播放界面绑定之前已经派发第一条字幕。
+        if (listener != null && mInternalPlayer != null) {
+            listener.onCues(mInternalPlayer.getCurrentCues().cues);
+        }
     }
 
     public void setInternalSubtitleDelay(int milliseconds) {
         internalSubtitleDelayUs = milliseconds * 1000L;
     }
 
-    private int findAudioRendererIndex(MappingTrackSelector.MappedTrackInfo mappedInfo) {
-        if (mappedInfo == null) return C.INDEX_UNSET;
-        for (int i = 0; i < mappedInfo.getRendererCount(); i++) {
-            if (mappedInfo.getRendererType(i) == C.TRACK_TYPE_AUDIO) {
-                return i;
-            }
-        }
-        return C.INDEX_UNSET;
-    }
-
-    private boolean isTrackIndexValid(TrackGroupArray groups, int groupIndex, int trackIndex) {
-        if (groupIndex < 0 || groupIndex >= groups.length) return false;
-        TrackGroup group = groups.get(groupIndex);
-        return trackIndex >= 0 && trackIndex < group.length;
-    }
-
     private boolean isBitmapSubtitle(Format format) {
-        if (format == null || format.sampleMimeType == null) return false;
-        String mimeType = format.sampleMimeType.toLowerCase();
-        return mimeType.contains("pgs") || mimeType.contains("dvb") || mimeType.contains("vobsub");
+        // Media3 在提取阶段把字幕转换成 Cues，原始 MIME 类型保存在 codecs。
+        String mimeType = MimeTypes.APPLICATION_MEDIA3_CUES.equals(format.sampleMimeType)
+                ? format.codecs : format.sampleMimeType;
+        if (mimeType != null && mimeType.indexOf(' ') > 0) {
+            mimeType = mimeType.substring(0, mimeType.indexOf(' '));
+        }
+        return MimeTypes.APPLICATION_PGS.equals(mimeType)
+                || MimeTypes.APPLICATION_DVBSUBS.equals(mimeType)
+                || MimeTypes.APPLICATION_VOBSUB.equals(mimeType);
     }
 
     private boolean isUndeclaredClosedCaptionTrack(Format format) {
         if (format == null || format.accessibilityChannel != Format.NO_VALUE) return false;
         return MimeTypes.APPLICATION_CEA608.equals(format.sampleMimeType)
                 || MimeTypes.APPLICATION_CEA708.equals(format.sampleMimeType);
-    }
-
-    private boolean isCurrentTrackSelected(Format format, int trackType) {
-        if (mInternalPlayer == null) return false;
-        Tracks tracks = mInternalPlayer.getCurrentTracks();
-        for (Tracks.Group group : tracks.getGroups()) {
-            if (group.getType() != trackType || !group.isSelected()) continue;
-            for (int i = 0; i < group.length; i++) {
-                if (group.isTrackSelected(i) && isSameFormat(format, group.getTrackFormat(i))) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private boolean isSameFormat(Format a, Format b) {
-        if (a == b) return true;
-        if (a == null || b == null) return false;
-        if (a.id != null && b.id != null && a.id.equals(b.id)) return true;
-        return a.equals(b);
     }
 
     private static final Map<String, String> LANG_MAP = new HashMap<>();
@@ -575,55 +526,91 @@ public class ExoPlayer extends ExoMediaPlayer {
         void onCues(List<Cue> cues);
     }
 
-    private interface SubtitleDelayProvider {
-        long getDelayUs();
-    }
-
-    private static final class SubtitleOffsetRenderersFactory extends DefaultRenderersFactory {
-        private final SubtitleDelayProvider subtitleDelayProvider;
-
-        SubtitleOffsetRenderersFactory(Context context, SubtitleDelayProvider subtitleDelayProvider) {
+    private final class SubtitleOffsetRenderersFactory extends DefaultRenderersFactory {
+        SubtitleOffsetRenderersFactory(Context context) {
             super(context);
-            this.subtitleDelayProvider = subtitleDelayProvider;
         }
 
         @Override
         protected void buildTextRenderers(Context context, TextOutput output, Looper outputLooper,
                                           int extensionRendererMode, ArrayList<Renderer> out) {
-            int firstRendererIndex = out.size();
+            int first = out.size();
             super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, out);
-            for (int i = firstRendererIndex; i < out.size(); i++) {
+            for (int i = first; i < out.size(); i++) {
                 Renderer renderer = out.get(i);
-                out.set(i, (Renderer) Proxy.newProxyInstance(Renderer.class.getClassLoader(),
-                        new Class<?>[]{Renderer.class},
-                        new SubtitleOffsetRendererHandler(renderer, subtitleDelayProvider)));
+                if (renderer instanceof TextRenderer) {
+                    out.set(i, new SubtitleOffsetRenderer((TextRenderer) renderer));
+                }
             }
         }
     }
 
-    private static final class SubtitleOffsetRendererHandler implements InvocationHandler {
-        private final Renderer renderer;
-        private final SubtitleDelayProvider subtitleDelayProvider;
+    private final class SubtitleOffsetRenderer extends ForwardingRenderer {
+        private final TextRenderer textRenderer;
+        private Timeline timeline = Timeline.EMPTY;
+        private MediaSource.MediaPeriodId periodId;
+        private long streamOffsetUs;
+        private long endUs = C.TIME_UNSET;
 
-        SubtitleOffsetRendererHandler(Renderer renderer, SubtitleDelayProvider subtitleDelayProvider) {
-            this.renderer = renderer;
-            this.subtitleDelayProvider = subtitleDelayProvider;
+        SubtitleOffsetRenderer(TextRenderer renderer) {
+            super(renderer);
+            textRenderer = renderer;
         }
 
         @Override
-        public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
-            Object[] invokeArgs = args;
-            if ("render".equals(method.getName()) && args != null && args.length > 0
-                    && args[0] instanceof Long) {
-                invokeArgs = args.clone();
-                long positionUs = (Long) invokeArgs[0];
-                invokeArgs[0] = Math.max(0, positionUs - subtitleDelayProvider.getDelayUs());
+        public void setTimeline(Timeline timeline) {
+            super.setTimeline(timeline);
+            this.timeline = timeline;
+            updateEndPosition();
+        }
+
+        @Override
+        public void enable(RendererConfiguration configuration, Format[] formats, SampleStream stream,
+                           long positionUs, boolean joining, boolean mayRenderStartOfStream,
+                           long startPositionUs, long offsetUs, MediaSource.MediaPeriodId id)
+                throws ExoPlaybackException {
+            super.enable(configuration, formats, stream, positionUs, joining, mayRenderStartOfStream,
+                    startPositionUs, offsetUs, id);
+            periodId = id;
+            streamOffsetUs = offsetUs;
+            updateEndPosition();
+        }
+
+        @Override
+        public void replaceStream(Format[] formats, SampleStream stream, long startPositionUs,
+                                  long offsetUs, MediaSource.MediaPeriodId id) throws ExoPlaybackException {
+            super.replaceStream(formats, stream, startPositionUs, offsetUs, id);
+            periodId = id;
+            streamOffsetUs = offsetUs;
+            updateEndPosition();
+        }
+
+        @Override
+        public void disable() {
+            super.disable();
+            periodId = null;
+            endUs = C.TIME_UNSET;
+        }
+
+        private void updateEndPosition() {
+            endUs = C.TIME_UNSET;
+            if (periodId == null || periodId.isAd()) return;
+            int index = timeline.getIndexOfPeriod(periodId.periodUid);
+            if (index == C.INDEX_UNSET) return;
+            long durationUs = timeline.getPeriod(index, new Timeline.Period()).getDurationUs();
+            if (durationUs >= 0) endUs = streamOffsetUs + durationUs;
+        }
+
+        @Override
+        public void render(long positionUs, long elapsedRealtimeUs) throws ExoPlaybackException {
+            long subtitleUs = Math.max(0, positionUs - internalSubtitleDelayUs);
+            if (endUs != C.TIME_UNSET && positionUs >= endUs) {
+                // Media3 要先读到 EOS 才标记 final。片尾让延迟字幕赶上播放时间，
+                // 保持提前字幕的时钟不回跳，并只在收到 final 后设置渲染终点。
+                subtitleUs = Math.max(subtitleUs, positionUs);
+                if (isCurrentStreamFinal()) textRenderer.setFinalStreamEndPositionUs(subtitleUs);
             }
-            try {
-                return method.invoke(renderer, invokeArgs);
-            } catch (InvocationTargetException e) {
-                throw e.getCause();
-            }
+            super.render(subtitleUs, elapsedRealtimeUs);
         }
     }
 }

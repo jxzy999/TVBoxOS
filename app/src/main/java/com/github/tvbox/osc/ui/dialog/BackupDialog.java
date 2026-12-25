@@ -94,12 +94,16 @@ public class BackupDialog extends BaseDialog {
         });
     }
 
+    private static File backupDirectory() {
+        return new File(Environment.getExternalStorageDirectory(), "TVBoxX3/Backup");
+    }
+
     List<String> allBackup() {
         ArrayList<String> result = new ArrayList<>();
         try {
-            String root = Environment.getExternalStorageDirectory().getAbsolutePath();
-            File file = new File(root + "/tvbox_backup/");
+            File file = backupDirectory();
             File[] list = file.listFiles();
+            if (list == null) return result;
             Arrays.sort(list, new Comparator<File>() {
                 @Override
                 public int compare(File o1, File o2) {
@@ -126,8 +130,7 @@ public class BackupDialog extends BaseDialog {
 
     void restore(String dir) {
         try {
-            String root = Environment.getExternalStorageDirectory().getAbsolutePath();
-            File backup = new File(root + "/tvbox_backup/" + dir);
+            File backup = new File(backupDirectory(), dir);
             if (backup.exists()) {
                 File db = new File(backup, "sqlite");
                 if (AppDataManager.restore(db)) {
@@ -177,8 +180,7 @@ public class BackupDialog extends BaseDialog {
     }
     void backup() {
         try {
-            String root = Environment.getExternalStorageDirectory().getAbsolutePath();
-            File file = new File(root + "/tvbox_backup/");
+            File file = backupDirectory();
             if (!file.exists())
                 file.mkdirs();
             Date now = new Date();
@@ -214,8 +216,7 @@ public class BackupDialog extends BaseDialog {
 
     void delete(String dir) {
         try {
-            String root = Environment.getExternalStorageDirectory().getAbsolutePath();
-            File backup = new File(root + "/tvbox_backup/" + dir);
+            File backup = new File(backupDirectory(), dir);
             FileUtils.recursiveDelete(backup);
             Toast.makeText(getContext(), "删除成功!", Toast.LENGTH_SHORT).show();
         } catch (Throwable e) {

@@ -17,16 +17,19 @@ import android.view.WindowManager;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import com.github.tvbox.osc.BuildConfig;
-import com.google.android.exoplayer2.mediacodec.MediaCodecInfo;
-import com.google.android.exoplayer2.mediacodec.MediaCodecUtil;
-import com.google.android.exoplayer2.util.MimeTypes;
+import androidx.annotation.OptIn;
+import androidx.media3.common.MediaLibraryInfo;
+import androidx.media3.common.MimeTypes;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo;
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil;
 
 import java.lang.ref.WeakReference;
 import java.util.Locale;
 
 /** 只读取本机的系统信息和解码器声明，不创建播放器或上传信息。 */
 @SuppressWarnings("deprecation")
+@OptIn(markerClass = UnstableApi.class)
 public final class DeviceDiagnostics {
     private static final String UNKNOWN = "未知";
 
@@ -44,12 +47,10 @@ public final class DeviceDiagnostics {
         text.setText("正在读取设备和解码器信息…");
         scroll.addView(text);
         scroll.setFocusable(false);
-        if (BuildConfig.DEBUG) {
-            builder.setNeutralButton("测 1080p60", (d, which) -> new PlaybackCheck(activity, false).show());
-            builder.setNegativeButton("测 4K30", (d, which) -> new PlaybackCheck(activity, true).show());
-        }
         AlertDialog dialog = builder.setTitle("设备与解码能力")
                 .setView(scroll)
+                .setNeutralButton("测 1080p60", (d, which) -> new PlaybackCheck(activity, false).show())
+                .setNegativeButton("测 4K30", (d, which) -> new PlaybackCheck(activity, true).show())
                 .setPositiveButton("关闭", null)
                 .create();
         dialog.setOnKeyListener((d, key, event) -> {
@@ -94,9 +95,13 @@ public final class DeviceDiagnostics {
         out.append("设备　").append(Build.BRAND).append("  ").append(Build.MODEL);
         out.append("\n系统　Android ").append(Build.VERSION.RELEASE)
                 .append("（API ").append(Build.VERSION.SDK_INT).append("）");
-        out.append("\n设备 ABI　").append(supportedAbis());
-        out.append("\n应用进程　").append(Build.CPU_ABI);
-        if (Build.VERSION.SDK_INT >= 23) out.append(Process.is64Bit() ? "（64 位）" : "（32 位）");
+        out.append("\n应用　").append(app.getPackageName());
+        out.append("\nEXO 内核　AndroidX Media3 ").append(MediaLibraryInfo.VERSION);
+        out.append("\n设备 ABI　").append(TextUtils.join("、", Build.SUPPORTED_ABIS));
+        boolean is64Bit = Process.is64Bit();
+        String[] abis = is64Bit ? Build.SUPPORTED_64_BIT_ABIS : Build.SUPPORTED_32_BIT_ABIS;
+        out.append("\n应用进程　").append(abis.length > 0 ? abis[0] : UNKNOWN)
+                .append(is64Bit ? "（64 位）" : "（32 位）");
         out.append("\n总内存　").append(totalMemory(app))
                 .append("　应用堆上限　").append(memory(Runtime.getRuntime().maxMemory()));
         out.append("\n显示　").append(displayInfo(app));
@@ -104,15 +109,7 @@ public final class DeviceDiagnostics {
         appendDecoders(out, "H.264", MimeTypes.VIDEO_H264);
         appendDecoders(out, "HEVC / H.265", MimeTypes.VIDEO_H265);
         out.append("\n\n以上为系统声明，实际流畅度取决于片源和设备。");
-        if (Build.VERSION.SDK_INT < 21) out.append("\nAndroid 5.0 以下无法查询分辨率和帧率组合。");
         return out.toString();
-    }
-
-    private static String supportedAbis() {
-        if (Build.VERSION.SDK_INT >= 21 && Build.SUPPORTED_ABIS.length > 0) {
-            return TextUtils.join("、", Build.SUPPORTED_ABIS);
-        }
-        return TextUtils.isEmpty(Build.CPU_ABI2) ? Build.CPU_ABI : Build.CPU_ABI + "、" + Build.CPU_ABI2;
     }
 
     private static String memory(long bytes) {
@@ -139,11 +136,9 @@ public final class DeviceDiagnostics {
             float hz = display.getRefreshRate();
             String rate = hz > 0 ? String.format(Locale.ROOT, "%.2f Hz", hz) : UNKNOWN;
             String result = size.x + " × " + size.y + "　" + rate;
-            if (Build.VERSION.SDK_INT >= 23) {
-                Display.Mode mode = display.getMode();
-                if (mode.getPhysicalWidth() != size.x || mode.getPhysicalHeight() != size.y) {
-                    result += "\n输出模式　" + mode.getPhysicalWidth() + " × " + mode.getPhysicalHeight();
-                }
+            Display.Mode mode = display.getMode();
+            if (mode.getPhysicalWidth() != size.x || mode.getPhysicalHeight() != size.y) {
+                result += "\n输出模式　" + mode.getPhysicalWidth() + " × " + mode.getPhysicalHeight();
             }
             return result;
         } catch (RuntimeException | LinkageError e) {
@@ -170,10 +165,10 @@ public final class DeviceDiagnostics {
     }
 
     private static String support(MediaCodecInfo decoder, int width, int height, int fps) {
-        if (Build.VERSION.SDK_INT < 21 || decoder.capabilities == null) return UNKNOWN;
+        if (decoder.capabilities == null) return UNKNOWN;
         try {
             if (decoder.capabilities.getVideoCapabilities() == null) return UNKNOWN;
-            return decoder.isVideoSizeAndRateSupportedV21(width, height, fps) ? "支持" : "不支持";
+            return decoder.isVideoSizeAndRateSupported(width, height, fps) ? "支持" : "不支持";
         } catch (RuntimeException | LinkageError e) {
             return UNKNOWN;
         }

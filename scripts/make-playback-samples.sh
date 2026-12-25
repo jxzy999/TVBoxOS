@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Regenerate the silent debug-only test patterns. Requires ffmpeg with libx264/libx265.
+# Regenerate the silent X3 test patterns. Requires ffmpeg with libx264/libx265.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-dir=app/src/debug/assets
+dir=app/src/main/assets
 mkdir -p "$dir"
 generate_signal() {
     local size=$1 rate=$2 name=$3

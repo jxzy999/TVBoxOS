@@ -9,7 +9,10 @@ import android.os.Looper;
 import android.text.TextUtils;
 import android.util.Base64;
 
-import com.google.android.exoplayer2.util.UriUtil;
+import androidx.annotation.OptIn;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.common.util.UriUtil;
+
 import com.github.catvod.crawler.JarLoader;
 import com.github.catvod.crawler.JsLoader;
 import com.github.catvod.crawler.pyLoader;
@@ -67,6 +70,7 @@ import java.util.regex.Pattern;
  * @date :2020/12/18
  * @description:
  */
+@OptIn(markerClass = UnstableApi.class)
 public class ApiConfig {
     private static ApiConfig instance;
     private final LinkedHashMap<String, SourceBean> sourceBeanList;
@@ -1228,7 +1232,7 @@ public class ApiConfig {
                         if(url.startsWith("http")){
                             url = Base64.encodeToString(url.getBytes("UTF-8"), Base64.DEFAULT | Base64.URL_SAFE | Base64.NO_WRAP);
                         }
-                        url ="http://127.0.0.1:9978/proxy?do=live&type=txt&ext="+url;
+                        url = ControlManager.get().getAddress(true) + "proxy?do=live&type=txt&ext=" + url;
                     }
                     if(type.equals("3")){
                         String jarUrl = livesOBJ.has("jar")?livesOBJ.get("jar").getAsString().trim():"";

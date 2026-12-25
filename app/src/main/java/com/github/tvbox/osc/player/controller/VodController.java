@@ -27,6 +27,9 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.OptIn;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.ui.SubtitleView;
 import androidx.recyclerview.widget.DiffUtil;
 
 import com.chad.library.adapter.base.BaseQuickAdapter;
@@ -39,7 +42,6 @@ import com.github.tvbox.osc.bean.SourceBean;
 import com.github.tvbox.osc.server.ControlManager;
 import com.github.tvbox.osc.server.RemoteServer;
 import com.github.tvbox.osc.subtitle.widget.SimpleSubtitleView;
-import com.google.android.exoplayer2.ui.SubtitleView;
 import com.github.tvbox.osc.ui.adapter.ParseAdapter;
 import com.github.tvbox.osc.ui.adapter.SelectDialogAdapter;
 import com.github.tvbox.osc.ui.dialog.SelectDialog;
@@ -86,6 +88,7 @@ import xyz.doikki.videoplayer.player.VideoView;
 import static xyz.doikki.videoplayer.util.PlayerUtils.stringForTime;
 import static xyz.doikki.videoplayer.util.PlayerUtils.safeTimeMs;
 
+@OptIn(markerClass = UnstableApi.class)
 public class VodController extends BaseController {
     private static final float PORTRAIT_EPISODE_SWIPE_DP = 80f;
     private static final long PORTRAIT_EPISODE_TITLE_SHOW_MS = 3000L;
@@ -1851,7 +1854,8 @@ public class VodController extends BaseController {
 
     //尝试去bom
     public String getWebPlayUrlIfNeeded(String webPlayUrl) {
-        if (webPlayUrl != null && !webPlayUrl.contains("127.0.0.1:9978") &&  webPlayUrl.contains(".m3u8")) {
+        if (webPlayUrl != null && !webPlayUrl.startsWith("http://127.0.0.1:" + RemoteServer.serverPort + "/")
+                && webPlayUrl.contains(".m3u8")) {
             try {
                 String urlEncode = URLEncoder.encode(webPlayUrl, "UTF-8");
                 LOG.i("echo-BOM-------");

@@ -338,7 +338,7 @@ public class RemoteServer extends NanoHTTPD {
     }
 
     public static File getTransferDirectory() {
-        File dir = new File(Environment.getExternalStorageDirectory(), "TVBox/Transfer");
+        File dir = new File(Environment.getExternalStorageDirectory(), "TVBoxX3/Transfer");
         if (!dir.exists()) dir.mkdirs();
         return dir;
     }

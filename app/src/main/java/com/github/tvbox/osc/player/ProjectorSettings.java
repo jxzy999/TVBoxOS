@@ -4,7 +4,6 @@ import android.app.ActivityManager;
 import android.content.Context;
 import android.os.Build;
 
-import com.github.tvbox.osc.BuildConfig;
 import com.github.tvbox.osc.util.HawkConfig;
 import com.orhanobut.hawk.Hawk;
 
@@ -15,7 +14,7 @@ public final class ProjectorSettings {
     private ProjectorSettings() {}
 
     // The separately installable X3 build also covers firmware with generic board names.
-    public static final int DEFAULT_MODE = BuildConfig.DEBUG ? PlaybackProfile.X3 : PlaybackProfile.AUTO;
+    public static final int DEFAULT_MODE = PlaybackProfile.X3;
 
     public static boolean isX3() {
         return PlaybackProfile.useX3(Hawk.get(HawkConfig.PLAY_PROFILE, DEFAULT_MODE), MATCHED);

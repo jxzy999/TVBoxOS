@@ -36,8 +36,11 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.OptIn;
 import androidx.lifecycle.Observer;
 import androidx.lifecycle.ViewModelProvider;
+import androidx.media3.common.text.Cue;
+import androidx.media3.common.util.UnstableApi;
 import androidx.recyclerview.widget.DiffUtil;
 
 import com.github.catvod.crawler.Spider;
@@ -94,7 +97,6 @@ import com.lzy.okgo.model.HttpHeaders;
 import com.lzy.okgo.model.Response;
 import com.obsez.android.lib.filechooser.ChooserDialog;
 import com.orhanobut.hawk.Hawk;
-import com.google.android.exoplayer2.text.Cue;
 
 import org.greenrobot.eventbus.EventBus;
 import org.greenrobot.eventbus.Subscribe;
@@ -136,6 +138,7 @@ import xyz.doikki.videoplayer.player.AbstractPlayer;
 import xyz.doikki.videoplayer.player.ProgressManager;
 import xyz.doikki.videoplayer.player.VideoView;
 
+@OptIn(markerClass = UnstableApi.class)
 public class PlayFragment extends BaseLazyFragment {
     private static final int MSG_PARSE_TIMEOUT = 100;
     private static final int MSG_RESOLVE_PLAY_URL_TIMEOUT = 101;
@@ -1435,7 +1438,7 @@ public class PlayFragment extends BaseLazyFragment {
             if (mediaPlayer instanceof IjkMediaPlayer) {
                 trackInfo = ((IjkMediaPlayer) mediaPlayer).getTrackInfo();
             } else if (mediaPlayer instanceof ExoPlayer) {
-                trackInfo = ((ExoPlayer) mediaPlayer).getTrackInfo();
+                return ((ExoPlayer) mediaPlayer).isAudioOnly();
             }
             if (trackInfo == null) return null;
             return !trackInfo.getAudio().isEmpty() && trackInfo.getVideo().isEmpty();

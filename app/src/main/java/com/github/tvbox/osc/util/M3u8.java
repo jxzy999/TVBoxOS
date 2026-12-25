@@ -2,7 +2,9 @@ package com.github.tvbox.osc.util;
 
 import static com.github.tvbox.osc.util.RegexUtils.getPattern;
 
-import com.google.android.exoplayer2.util.UriUtil;
+import androidx.annotation.OptIn;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.common.util.UriUtil;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -20,6 +22,7 @@ import java.util.regex.Pattern;
  * Based on FongMi/TV.
  * https://github.com/FongMi/TV
  */
+@OptIn(markerClass = UnstableApi.class)
 public class M3u8 {
     private static final String TAG_DISCONTINUITY = "#EXT-X-DISCONTINUITY";
     private static final String TAG_MEDIA_DURATION = "#EXTINF";

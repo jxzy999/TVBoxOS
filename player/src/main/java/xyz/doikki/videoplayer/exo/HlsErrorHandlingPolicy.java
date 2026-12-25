@@ -3,15 +3,17 @@ package xyz.doikki.videoplayer.exo;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
-
-import com.google.android.exoplayer2.C;
-import com.google.android.exoplayer2.ParserException;
-import com.google.android.exoplayer2.upstream.DefaultLoadErrorHandlingPolicy;
-import com.google.android.exoplayer2.upstream.LoadErrorHandlingPolicy;
+import androidx.annotation.OptIn;
+import androidx.media3.common.C;
+import androidx.media3.common.ParserException;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy;
 
 /**
  * HLS切片快速重试，兼容TS同步异常，并保留默认的错误暴露阈值和备用轨道回退。
  */
+@OptIn(markerClass = UnstableApi.class)
 public class HlsErrorHandlingPolicy extends DefaultLoadErrorHandlingPolicy {
 
     private static final long RETRY_DELAY_MS = 500;  // 重试延迟500毫秒

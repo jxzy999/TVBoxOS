@@ -1,9 +1,12 @@
 package com.github.tvbox.osc.player;
 
-import com.google.android.exoplayer2.Format;
-import com.google.android.exoplayer2.decoder.DecoderCounters;
+import androidx.annotation.OptIn;
+import androidx.media3.common.Format;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.DecoderCounters;
 
 /** Last rendered EXO session only. Never retain a player, Context, title or media URI. */
+@OptIn(markerClass = UnstableApi.class)
 final class RecentPlayback {
     private static volatile RecentPlayback last;
     private final String summary;

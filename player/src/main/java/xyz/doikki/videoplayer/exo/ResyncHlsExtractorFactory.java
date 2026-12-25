@@ -4,31 +4,62 @@ import android.net.Uri;
 import android.util.Log;
 
 import androidx.annotation.Nullable;
-
-import com.google.android.exoplayer2.Format;
-import com.google.android.exoplayer2.ParserException;
-import com.google.android.exoplayer2.analytics.PlayerId;
-import com.google.android.exoplayer2.extractor.ExtractorInput;
-import com.google.android.exoplayer2.extractor.ExtractorOutput;
-import com.google.android.exoplayer2.source.hls.HlsExtractorFactory;
-import com.google.android.exoplayer2.source.hls.HlsMediaChunkExtractor;
-import com.google.android.exoplayer2.util.TimestampAdjuster;
+import androidx.annotation.OptIn;
+import androidx.media3.common.Format;
+import androidx.media3.common.ParserException;
+import androidx.media3.common.util.ExperimentalApi;
+import androidx.media3.common.util.TimestampAdjuster;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.analytics.PlayerId;
+import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory;
+import androidx.media3.exoplayer.hls.HlsExtractorFactory;
+import androidx.media3.exoplayer.hls.HlsMediaChunkExtractor;
+import androidx.media3.extractor.ExtractorInput;
+import androidx.media3.extractor.ExtractorOutput;
+import androidx.media3.extractor.text.SubtitleParser;
 
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 
 /** 在当前连接内继续读取TS不同步数据，避免每次同步异常都重新请求切片。 */
+@OptIn(markerClass = {UnstableApi.class, ExperimentalApi.class})
 public final class ResyncHlsExtractorFactory implements HlsExtractorFactory {
 
     private static final int MAX_CONSECUTIVE_RESYNC_ERRORS = 16;
+
+    // HlsMediaSource configures subtitle extraction and seek metadata per source.
+    private final DefaultHlsExtractorFactory factory = new DefaultHlsExtractorFactory();
+
+    @Override
+    public HlsExtractorFactory setSubtitleParserFactory(SubtitleParser.Factory subtitleParserFactory) {
+        factory.setSubtitleParserFactory(subtitleParserFactory);
+        return this;
+    }
+
+    @Override
+    public HlsExtractorFactory experimentalParseSubtitlesDuringExtraction(boolean enabled) {
+        factory.experimentalParseSubtitlesDuringExtraction(enabled);
+        return this;
+    }
+
+    @Override
+    public HlsExtractorFactory experimentalSetCodecsToParseWithinGopSampleDependencies(int codecs) {
+        factory.experimentalSetCodecsToParseWithinGopSampleDependencies(codecs);
+        return this;
+    }
+
+    @Override
+    public Format getOutputTextFormat(Format sourceFormat) {
+        return factory.getOutputTextFormat(sourceFormat);
+    }
 
     @Override
     public HlsMediaChunkExtractor createExtractor(Uri uri, Format format,
             @Nullable List<Format> muxedCaptionFormats, TimestampAdjuster timestampAdjuster,
             Map<String, List<String>> responseHeaders, ExtractorInput sniffingExtractorInput,
             PlayerId playerId) throws IOException {
-        return new ResyncExtractor(HlsExtractorFactory.DEFAULT.createExtractor(uri, format,
+        return new ResyncExtractor(factory.createExtractor(uri, format,
                 muxedCaptionFormats, timestampAdjuster, responseHeaders, sniffingExtractorInput, playerId));
     }
 

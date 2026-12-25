@@ -4,34 +4,38 @@ import android.content.Context;
 import android.net.Uri;
 import android.text.TextUtils;
 
-import com.google.android.exoplayer2.C;
-import com.google.android.exoplayer2.MediaItem;
-import com.google.android.exoplayer2.database.ExoDatabaseProvider;
-import com.google.android.exoplayer2.ext.rtmp.RtmpDataSourceFactory;
-import com.google.android.exoplayer2.source.MediaSource;
-import com.google.android.exoplayer2.source.ProgressiveMediaSource;
-import com.google.android.exoplayer2.source.dash.DashMediaSource;
-import com.google.android.exoplayer2.source.hls.HlsMediaSource;
-import com.google.android.exoplayer2.source.rtsp.RtspMediaSource;
-import com.google.android.exoplayer2.upstream.DataSource;
-import com.google.android.exoplayer2.upstream.cache.Cache;
-import com.google.android.exoplayer2.upstream.cache.CacheDataSource;
-import com.google.android.exoplayer2.upstream.cache.LeastRecentlyUsedCacheEvictor;
-import com.google.android.exoplayer2.upstream.cache.SimpleCache;
+import androidx.annotation.OptIn;
+import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.database.StandaloneDatabaseProvider;
+import androidx.media3.datasource.DataSource;
+import androidx.media3.datasource.DefaultDataSource;
+import androidx.media3.datasource.cache.Cache;
+import androidx.media3.datasource.cache.CacheDataSource;
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor;
+import androidx.media3.datasource.cache.SimpleCache;
+import androidx.media3.datasource.rtmp.RtmpDataSource;
+import androidx.media3.exoplayer.dash.DashMediaSource;
+import androidx.media3.exoplayer.hls.HlsMediaSource;
+import androidx.media3.exoplayer.rtsp.RtspMediaSource;
+import androidx.media3.exoplayer.source.MediaSource;
+import androidx.media3.exoplayer.source.ProgressiveMediaSource;
 
 import java.io.File;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 import okhttp3.OkHttpClient;
 
+@OptIn(markerClass = UnstableApi.class)
 public final class ExoMediaSourceHelper {
     public static final String HEADER_FORMAT = "TVBox-Format";
 
-    private static ExoMediaSourceHelper sInstance;
+    private static volatile ExoMediaSourceHelper sInstance;
 
     private final Context mAppContext;
-    private OkHttpDataSource.Factory mHttpDataSourceFactory;
     private Cache mCache;
     private OkHttpClient mClient;
 
@@ -50,9 +54,8 @@ public final class ExoMediaSourceHelper {
         return sInstance;
     }
 
-    public void setOkClient(OkHttpClient client) {
+    public synchronized void setOkClient(OkHttpClient client) {
         mClient = client;
-        mHttpDataSourceFactory = null;
     }
 
     public MediaSource getMediaSource(String uri) {
@@ -72,69 +75,66 @@ public final class ExoMediaSourceHelper {
     }
 
     public MediaSource getHlsMediaSource(String uri, Map<String, String> headers) {
-        return getMediaSource(uri, headers, false, C.TYPE_HLS);
+        return getMediaSource(uri, headers, false, C.CONTENT_TYPE_HLS);
     }
 
     private MediaSource getMediaSource(String uri, Map<String, String> headers, boolean isCache, int contentType) {
         Uri contentUri = Uri.parse(uri);
-        if ("rtmp".equals(contentUri.getScheme())) {
-            return new ProgressiveMediaSource.Factory(new RtmpDataSourceFactory(null))
+        if ("rtmp".equalsIgnoreCase(contentUri.getScheme())) {
+            return new ProgressiveMediaSource.Factory(new RtmpDataSource.Factory())
                     .createMediaSource(MediaItem.fromUri(contentUri));
-        } else if ("rtsp".equals(contentUri.getScheme())) {
+        } else if ("rtsp".equalsIgnoreCase(contentUri.getScheme())) {
             return new RtspMediaSource.Factory().createMediaSource(MediaItem.fromUri(contentUri));
         }
-        DataSource.Factory factory;
+        DataSource.Factory factory = getDataSourceFactory(headers);
         if (isCache) {
-            factory = getCacheDataSourceFactory();
-        } else {
-            factory = getDataSourceFactory();
+            factory = getCacheDataSourceFactory(factory);
         }
-        applyHeaders(headers);
         switch (contentType) {
-            case C.TYPE_DASH:
+            case C.CONTENT_TYPE_DASH:
                 return new DashMediaSource.Factory(factory).createMediaSource(MediaItem.fromUri(contentUri));
-            case C.TYPE_HLS:
+            case C.CONTENT_TYPE_HLS:
                 return new HlsMediaSource.Factory(factory)
                         .setExtractorFactory(new ResyncHlsExtractorFactory())
                         .setLoadErrorHandlingPolicy(new HlsErrorHandlingPolicy())  // 切片快速重试并兼容TS同步异常，保留默认回退
                         .createMediaSource(MediaItem.fromUri(contentUri));
             default:
-            case C.TYPE_OTHER:
+            case C.CONTENT_TYPE_OTHER:
                 return new ProgressiveMediaSource.Factory(factory).createMediaSource(MediaItem.fromUri(contentUri));
         }
     }
 
     private int inferContentType(String fileName, Map<String, String> headers) {
         int formatType = inferFormatContentType(headers);
-        if (formatType != C.TYPE_OTHER) {
+        if (formatType != C.CONTENT_TYPE_OTHER) {
             return formatType;
         }
-        fileName = fileName.toLowerCase();
+        fileName = fileName.toLowerCase(Locale.ROOT);
         if (fileName.contains(".mpd") || fileName.contains("type=mpd") || fileName.contains("type=dash") || fileName.contains("format=mpd") || fileName.contains("format=dash")) {
-            return C.TYPE_DASH;
+            return C.CONTENT_TYPE_DASH;
         } else if (isHlsUri(fileName)) {
-            return C.TYPE_HLS;
+            return C.CONTENT_TYPE_HLS;
         } else {
-            return C.TYPE_OTHER;
+            return C.CONTENT_TYPE_OTHER;
         }
     }
 
     private int inferFormatContentType(Map<String, String> headers) {
         if (headers == null || !headers.containsKey(HEADER_FORMAT)) {
-            return C.TYPE_OTHER;
+            return C.CONTENT_TYPE_OTHER;
         }
         String format = headers.get(HEADER_FORMAT);
         if (format == null) {
-            return C.TYPE_OTHER;
+            return C.CONTENT_TYPE_OTHER;
         }
-        format = format.trim().toLowerCase();
+        format = format.trim().toLowerCase(Locale.ROOT);
         if (format.equals("hls") || format.contains("mpegurl") || format.contains("m3u8")) {
-            return C.TYPE_HLS;
+            return C.CONTENT_TYPE_HLS;
         }
         if (format.equals("dash") || format.equals("mpd") || format.contains("dash+xml")) {
-            return C.TYPE_DASH;
+            return C.CONTENT_TYPE_DASH;
         }
-        return C.TYPE_OTHER;
+        return C.CONTENT_TYPE_OTHER;
     }
 
     private boolean isHlsUri(String uri) {
@@ -149,7 +149,7 @@ public final class ExoMediaSourceHelper {
         if (path == null) {
             return false;
         }
-        path = path.toLowerCase();
+        path = path.toLowerCase(Locale.ROOT);
         return path.endsWith("/live.php") || path.contains("/live/");
     }
 
@@ -159,7 +159,7 @@ public final class ExoMediaSourceHelper {
         if (path == null) {
             path = uri;
         }
-        path = path.toLowerCase();
+        path = path.toLowerCase(Locale.ROOT);
         return path.endsWith(".mp3")
                 || path.endsWith(".m4a")
                 || path.endsWith(".aac")
@@ -170,13 +170,13 @@ public final class ExoMediaSourceHelper {
                 || path.endsWith(".amr");
     }
 
-    private DataSource.Factory getCacheDataSourceFactory() {
+    private synchronized DataSource.Factory getCacheDataSourceFactory(DataSource.Factory upstream) {
         if (mCache == null) {
             mCache = newCache();
         }
         return new CacheDataSource.Factory()
                 .setCache(mCache)
-                .setUpstreamDataSourceFactory(getDataSourceFactory())
+                .setUpstreamDataSourceFactory(upstream)
                 .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
     }
 
@@ -184,7 +184,7 @@ public final class ExoMediaSourceHelper {
         return new SimpleCache(
                 new File(externalCacheDir(), "exo-video-cache"),//缓存目录
                 new LeastRecentlyUsedCacheEvictor(512 * 1024 * 1024),//缓存大小，默认512M，使用LRU算法实现
-                new ExoDatabaseProvider(mAppContext));
+                new StandaloneDatabaseProvider(mAppContext));
     }
 
     private File externalCacheDir()
@@ -195,29 +195,15 @@ public final class ExoMediaSourceHelper {
         }
         return externalCacheDir;
     }
-    /**
-     * Returns a new DataSource factory.
-     *
-     * @return A new DataSource factory.
-     */
-    private DataSource.Factory getDataSourceFactory() {
-        return new com.google.android.exoplayer2.upstream.DefaultDataSourceFactory(mAppContext, getHttpDataSourceFactory());
+
+    private synchronized OkHttpClient getHttpClient() {
+        if (mClient == null) mClient = new OkHttpClient();
+        return mClient;
     }
 
-    /**
-     * Returns a new HttpDataSource factory.
-     *
-     * @return A new HttpDataSource factory.
-     */
-    private OkHttpDataSource.Factory getHttpDataSourceFactory() {
-        if (mHttpDataSourceFactory == null) {
-            OkHttpClient client = mClient != null ? mClient : new OkHttpClient.Builder().build();
-            mHttpDataSourceFactory = new OkHttpDataSource.Factory(client);
-        }
-        return mHttpDataSourceFactory;
-    }
-
-    private void applyHeaders(Map<String, String> headers) {
+    private DataSource.Factory getDataSourceFactory(Map<String, String> headers) {
+        // Share the connection pool, but keep headers local to this source and all its segments.
+        OkHttpDataSource.Factory http = new OkHttpDataSource.Factory(getHttpClient());
         Map<String, String> requestHeaders = new HashMap<>();
         String userAgent = null;
         if (headers != null && headers.size() > 0) {
@@ -237,11 +223,12 @@ public final class ExoMediaSourceHelper {
                 }
             }
         }
-        mHttpDataSourceFactory.setUserAgent(userAgent);
-        mHttpDataSourceFactory.setDefaultRequestProperties(requestHeaders);
+        http.setUserAgent(userAgent);
+        http.setDefaultRequestProperties(requestHeaders);
+        return new DefaultDataSource.Factory(mAppContext, http);
     }
 
-    public void setCache(Cache cache) {
+    public synchronized void setCache(Cache cache) {
         this.mCache = cache;
     }
 }

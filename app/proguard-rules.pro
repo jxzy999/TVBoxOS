@@ -18,14 +18,7 @@
 -keepattributes LineNumberTable
 -renamesourcefileattribute SourceFile
 
-# 重新包装所有重命名的包并放在给定的单一包中
--flattenpackagehierarchy androidx.base
-
-# 将包里的类混淆成n个再重新打包到一个统一的package中  会覆盖flattenpackagehierarchy选项
 -repackageclasses androidx.base
-
-# 把混淆类中的方法名也混淆了
--useuniqueclassmembernames
 #############################################
 #
 # Android开发中一些需要保留的公共部分
@@ -172,7 +165,25 @@
   <fields>;
 }
 -keep,allowobfuscation,allowoptimization class * extends com.google.gson.reflect.TypeToken
-#xstream
+# SourceViewModel uses DomDriver. These desktop and alternate XStream/Cling
+# providers are optional and are not packaged on Android.
+-dontwarn java.awt.**
+-dontwarn java.beans.**
+-dontwarn javax.swing.**
+-dontwarn javax.activation.ActivationDataFlavor
+-dontwarn javax.xml.bind.DatatypeConverter
+-dontwarn javax.xml.stream.**
+-dontwarn com.bea.xml.stream.**
+-dontwarn com.ctc.wstx.stax.**
+-dontwarn net.sf.cglib.proxy.**
+-dontwarn nu.xom.**
+-dontwarn org.codehaus.jettison.**
+-dontwarn org.dom4j.**
+-dontwarn org.jdom.**
+-dontwarn org.jdom2.**
+-dontwarn org.joda.time.**
+-dontwarn org.kxml2.io.KXmlParser
+-dontwarn org.xmlpull.mxp1.MXParser
 -keep class com.thoughtworks.xstream.converters.extended.SubjectConverter { *; }
 -keep class com.thoughtworks.xstream.converters.extended.ThrowableConverter { *; }
 -keep class com.thoughtworks.xstream.converters.extended.StackTraceElementConverter { *; }
@@ -202,9 +213,8 @@
 -keep class tv.danmaku.ijk.** { *; }
 -dontwarn tv.danmaku.ijk.**
 
-# ExoPlayer
--keep class com.google.android.exoplayer2.** { *; }
--dontwarn com.google.android.exoplayer2.**
+# Media3 FFmpeg renderers are loaded by name by DefaultRenderersFactory.
+-keep class androidx.media3.decoder.ffmpeg.** { *; }
 
 # 实体类
 #-keep class com.github.tvbox.osc.bean.** { *; }

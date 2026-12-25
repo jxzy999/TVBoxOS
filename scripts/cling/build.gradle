@@ -10,8 +10,8 @@ def props = new Properties()
 def local = file('../../local.properties')
 if (local.exists()) local.withInputStream { props.load(it) }
 def sdk = props.getProperty('sdk.dir') ?: System.getenv('ANDROID_HOME') ?: System.getenv('ANDROID_SDK_ROOT')
-def androidJar = file("$sdk/platforms/android-33/android.jar")
-if (!androidJar.isFile()) throw new GradleException('需要 Android SDK 33，请检查 ANDROID_HOME 或 local.properties')
+def androidJar = file("$sdk/platforms/android-36/android.jar")
+if (!androidJar.isFile()) throw new GradleException('需要 Android SDK 36，请检查 ANDROID_HOME 或 local.properties')
 
 sourceSets.main {
     ["$seamlessSrc/util", "$seamlessSrc/xml", "$seamlessSrc/http", "$seamlessSrc/swing",

@@ -1,27 +1,29 @@
 package xyz.doikki.videoplayer.exo;
 
-import static com.google.android.exoplayer2.upstream.HttpUtil.buildRangeRequestHeader;
+import static androidx.media3.datasource.HttpUtil.buildRangeRequestHeader;
+import static com.google.common.base.Preconditions.checkNotNull;
 import static java.lang.Math.min;
 
 import android.net.Uri;
 
 import androidx.annotation.Nullable;
+import androidx.annotation.OptIn;
+import androidx.media3.common.C;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.common.util.Util;
+import androidx.media3.datasource.BaseDataSource;
+import androidx.media3.datasource.DataSourceException;
+import androidx.media3.datasource.DataSpec;
+import androidx.media3.datasource.HttpDataSource;
+import androidx.media3.datasource.HttpDataSource.HttpDataSourceException;
+import androidx.media3.datasource.HttpDataSource.InvalidContentTypeException;
+import androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException;
+import androidx.media3.datasource.HttpUtil;
+import androidx.media3.datasource.TransferListener;
 
-import com.google.android.exoplayer2.C;
-import com.google.android.exoplayer2.PlaybackException;
-import com.google.android.exoplayer2.upstream.BaseDataSource;
-import com.google.android.exoplayer2.upstream.DataSource;
-import com.google.android.exoplayer2.upstream.DataSourceException;
-import com.google.android.exoplayer2.upstream.DataSpec;
-import com.google.android.exoplayer2.upstream.HttpDataSource;
-import com.google.android.exoplayer2.upstream.HttpDataSource.HttpDataSourceException;
-import com.google.android.exoplayer2.upstream.HttpDataSource.InvalidContentTypeException;
-import com.google.android.exoplayer2.upstream.HttpDataSource.InvalidResponseCodeException;
-import com.google.android.exoplayer2.upstream.HttpUtil;
-import com.google.android.exoplayer2.upstream.TransferListener;
-import com.google.android.exoplayer2.util.Assertions;
-import com.google.android.exoplayer2.util.Util;
 import com.google.common.base.Predicate;
+import com.google.common.io.ByteStreams;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -37,7 +39,6 @@ import okhttp3.Call;
 import okhttp3.Callback;
 import okhttp3.HttpUrl;
 import okhttp3.MediaType;
-import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
@@ -46,7 +47,7 @@ import okhttp3.ResponseBody;
 /**
  * ExoPlayer HTTP data source backed by okhttp3.
  */
-@Deprecated
+@OptIn(markerClass = UnstableApi.class)
 public final class OkHttpDataSource extends BaseDataSource implements HttpDataSource {
 
     public static final class Factory extends HttpDataSource.BaseFactory {
@@ -129,7 +130,7 @@ public final class OkHttpDataSource extends BaseDataSource implements HttpDataSo
 
     private OkHttpDataSource(Call.Factory callFactory, @Nullable String userAgent, @Nullable CacheControl cacheControl, @Nullable HttpDataSource.RequestProperties defaultRequestProperties, @Nullable Predicate<String> contentTypePredicate) {
         super(true);
-        this.callFactory = Assertions.checkNotNull(callFactory);
+        this.callFactory = checkNotNull(callFactory);
         this.userAgent = userAgent;
         this.cacheControl = cacheControl;
         this.defaultRequestProperties = defaultRequestProperties;
@@ -159,14 +160,14 @@ public final class OkHttpDataSource extends BaseDataSource implements HttpDataSo
 
     @Override
     public void setRequestProperty(String name, String value) {
-        Assertions.checkNotNull(name);
-        Assertions.checkNotNull(value);
+        checkNotNull(name);
+        checkNotNull(value);
         requestProperties.set(name, value);
     }
 
     @Override
     public void clearRequestProperty(String name) {
-        Assertions.checkNotNull(name);
+        checkNotNull(name);
         requestProperties.remove(name);
     }
 
@@ -189,7 +190,7 @@ public final class OkHttpDataSource extends BaseDataSource implements HttpDataSo
         try {
             response = executeCall(call);
             this.response = response;
-            responseBody = Assertions.checkNotNull(response.body());
+            responseBody = checkNotNull(response.body());
             responseByteStream = responseBody.byteStream();
         } catch (IOException e) {
             throw HttpDataSourceException.createForIOException(e, dataSpec, HttpDataSourceException.TYPE_OPEN);
@@ -208,7 +209,7 @@ public final class OkHttpDataSource extends BaseDataSource implements HttpDataSo
 
             byte[] errorResponseBody;
             try {
-                errorResponseBody = Util.toByteArray(Assertions.checkNotNull(responseByteStream));
+                errorResponseBody = ByteStreams.toByteArray(ByteStreams.limit(checkNotNull(responseByteStream), 64 * 1024));
             } catch (IOException e) {
                 errorResponseBody = Util.EMPTY_BYTE_ARRAY;
             }
@@ -250,7 +251,7 @@ public final class OkHttpDataSource extends BaseDataSource implements HttpDataSo
         try {
             return readInternal(buffer, offset, length);
         } catch (IOException e) {
-            throw HttpDataSourceException.createForIOException(e, Assertions.checkNotNull(dataSpec), HttpDataSourceException.TYPE_READ);
+            throw HttpDataSourceException.createForIOException(e, checkNotNull(dataSpec), HttpDataSourceException.TYPE_READ);
         }
     }
 
@@ -289,13 +290,13 @@ public final class OkHttpDataSource extends BaseDataSource implements HttpDataSo
 
         String rangeHeader = buildRangeRequestHeader(position, length);
         if (rangeHeader != null) {
-            builder.addHeader("Range", rangeHeader);
+            builder.header("Range", rangeHeader);
         }
         if (userAgent != null) {
-            builder.addHeader("User-Agent", userAgent);
+            builder.header("User-Agent", userAgent);
         }
         if (!dataSpec.isFlagSet(DataSpec.FLAG_ALLOW_GZIP)) {
-            builder.addHeader("Accept-Encoding", "identity");
+            builder.header("Accept-Encoding", "identity");
         }
 
         RequestBody requestBody = null;
@@ -337,12 +338,14 @@ public final class OkHttpDataSource extends BaseDataSource implements HttpDataSo
             }
         }
         if (interrupted) {
+            if (responseHolder[0] != null) responseHolder[0].close();
+            Thread.currentThread().interrupt();
             throw new InterruptedIOException();
         }
         if (errorHolder[0] != null) {
             throw errorHolder[0];
         }
-        return Assertions.checkNotNull(responseHolder[0]);
+        return checkNotNull(responseHolder[0]);
     }
 
     private void skipFully(long bytesToSkip, DataSpec dataSpec) throws HttpDataSourceException {
@@ -353,7 +356,7 @@ public final class OkHttpDataSource extends BaseDataSource implements HttpDataSo
         try {
             while (bytesToSkip > 0) {
                 int readLength = (int) min(bytesToSkip, skipBuffer.length);
-                int read = Assertions.checkNotNull(responseByteStream).read(skipBuffer, 0, readLength);
+                int read = checkNotNull(responseByteStream).read(skipBuffer, 0, readLength);
                 if (Thread.currentThread().isInterrupted()) {
                     throw new InterruptedIOException();
                 }
@@ -383,7 +386,7 @@ public final class OkHttpDataSource extends BaseDataSource implements HttpDataSo
             readLength = (int) min(readLength, bytesRemaining);
         }
 
-        int read = Assertions.checkNotNull(responseByteStream).read(buffer, offset, readLength);
+        int read = checkNotNull(responseByteStream).read(buffer, offset, readLength);
         if (read == -1) {
             return C.RESULT_END_OF_INPUT;
         }

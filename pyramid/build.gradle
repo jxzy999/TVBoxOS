@@ -4,12 +4,14 @@ plugins {
 }
 
 android {
-    compileSdk 33
+    namespace 'com.undcover.freedom.pyramid'
+    compileSdk 36
 
     defaultConfig {
-        minSdkVersion 19
+        minSdkVersion 23
         targetSdkVersion 28
         python {
+            version "3.8"
             def pythonPath = System.getenv("TVBOX_BUILD_PYTHON")
             if (pythonPath) buildPython(pythonPath)
             else if (file("D:/Programs/Python/Python38/python.exe").exists()) {
@@ -72,9 +74,19 @@ android {
             python.srcDirs = ["src/python"]
         }
     }
-    buildToolsVersion '30.0.3'
 }
 
 dependencies {
 
+}
+
+// Chaquopy 15 is the last line supporting Android 6. It writes library assets
+// to package<Variant>Assets, a task AGP no longer creates for libraries.
+abstract class PythonAssets extends DefaultTask {
+    @OutputDirectory abstract DirectoryProperty getOutputDir()
+}
+
+androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    def assets = tasks.register("package${variant.name.capitalize()}Assets", PythonAssets)
+    variant.sources.assets.addGeneratedSourceDirectory(assets) { it.outputDir }
 }

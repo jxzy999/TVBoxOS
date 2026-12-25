@@ -2,9 +2,20 @@
 
 本分支面向 2018 年款坚果 X3 4K 投影仪。首要目标是在 Android 6.0 和 2 GB 内存条件下稳定播放体育直播和电影。优先验证 1080p50/60 的流畅度，再确认这台机器能够持续硬解的 4K 档位。
 
-- 开发分支为 `feature/projector-playback-lan`，基于 `main` 的 [89ec1b7](https://github.com/jxzy999/TVBoxOS/commit/89ec1b7504426b3ff5e9d0996c3bbf50c9d2eff0)。
-- 首选测试包为 `python32Debug`，延续原有 Python32 插件环境。安装名为 **TVBox X3**，包名为 `com.github.tvbox.osc.jun.x3`，可与原版共存。两个版本不要同时运行，以免占用额外内存或争用局域网端口。
+- 开发分支为 [JMGO-X3](https://github.com/jxzy999/TVBoxOS/tree/JMGO-X3)，基于 `main` 的 [89ec1b7](https://github.com/jxzy999/TVBoxOS/commit/89ec1b7504426b3ff5e9d0996c3bbf50c9d2eff0)。
+- 首选构建为 `python32Release`，延续原有 Python 3.8 和 32 位 ARM 插件环境。最低系统为 Android 6.0（API 23）。
 - 当前状态为已构建、待 X3 真机验证。以下指标是验收目标，记录结果时需注明片源、网络和系统状态。
+
+## 安装与共存
+
+| 应用 | Android 安装包名 | 用途 |
+| --- | --- | --- |
+| TVBox | `com.github.tvbox.osc.jun` | 保留原应用、配置、收藏和播放历史 |
+| TVBox X3 | `com.github.tvbox.osc.jun.x3` | 本分支所有 Debug / Release、Java / Python 构建 |
+
+Android 为两个包分别分配应用数据目录。首次安装 X3 需要单独设置配置地址。已装上一版 X3 测试包时，使用相同签名、版本号不低于已安装版本的 X3 包即可覆盖更新。不同签名不能互相覆盖。X3 的 Java 和 Python 版本共用包名，一次只装一种。
+
+外部备份保存到 `TVBoxX3/Backup`，局域网上传保存到 `TVBoxX3/Transfer`。旧目录保持原样。局域网服务从 9978 起尝试可用端口，使用 X3 页面显示的实际地址。2 GB 设备上测试播放时建议先退出另一应用。
 
 ## 设备基线
 
@@ -28,7 +39,7 @@
 
 ## 播放策略
 
-在「设置 → 播放方案」选择「坚果 X3」。独立调试包预选此项。「自动」会检查品牌和型号，识别不到 X3 时使用通用快速缓冲。「原版缓冲」使用 ExoPlayer 默认时长。切换后重新进入播放。已保存的渲染、预览、弹幕及单片播放器选择优先。
+在「设置 → 播放方案」选择「坚果 X3」。本分支所有构建默认预选此项。「自动」会检查品牌和型号，识别不到 X3 时使用通用快速缓冲。「原版缓冲」使用 ExoPlayer 默认时长。切换后重新进入播放。已保存的渲染、预览、弹幕及单片播放器选择优先。
 
 | 场景 | 起播目标 | 卡顿后恢复 | 最小 / 最大缓冲 | X3 缓冲字节目标上限 |
 | --- | ---: | ---: | ---: | ---: |
@@ -37,14 +48,14 @@
 
 每次创建 EXO 实例时取表中上限、应用堆上限的四分之一、系统可用内存的十分之一三者中的较小值。系统报告低内存时再限制到 12 MiB，最低保留 4 MiB。这是 ExoPlayer 的加载目标，解码器、画面缓冲、音频和应用自身还会占用内存。缓冲时长与首帧耗时需要分开测量。
 
-- 使用 EXO 2.19.1 与 SurfaceView，保留解码器回退。首次使用 IJK 时再加载其原生库。默认关闭窗口预览和弹幕以减轻额外负担。
+- 界面的 EXO 使用 [AndroidX Media3 1.11.2](https://developer.android.com/jetpack/androidx/releases/media3) 的 ExoPlayer 与 SurfaceView。保留系统解码器优先、解码器回退、HLS、DASH、RTSP、RTMP 和字幕延迟控制。Jellyfin Media3 FFmpeg 1.9.0+1 用于音频解码补充，视频仍取决于系统解码器。首次使用 IJK 时再加载其原生库。默认关闭窗口预览和弹幕以减轻额外负担。
 - 「EXO 解码队列 → 自动」在 X3 方案中使用同步队列。API 23 及以上可手动试异步。发生黑屏、音画不同步或连续掉帧时切回同步，再单独尝试 TextureView 或 IJK 硬解。
 - 播放方案实现见 [PlaybackProfile.java](../app/src/main/java/com/github/tvbox/osc/player/PlaybackProfile.java) 与 [ProjectorSettings.java](../app/src/main/java/com/github/tvbox/osc/player/ProjectorSettings.java)。不强制降低正常片源的分辨率。
 
 ## 真机验收
 
-1. 在「设置 → 设备与解码能力」记录实际 Android API、ABI、可用内存、堆上限、显示模式、刷新率及 H.264 / HEVC 解码器声明。驱动缺报时记为未知。
-2. 在调试包的设备页选择「测 1080p60」或「测 4K30」。两段内置无声测试片各 8 秒，彩条上有左右移动的白块，分别为 H.264 和 HEVC。无需配置或联网，播放结束显示本地首帧与帧计数，按返回键可提前退出。可用 `bash scripts/make-playback-samples.sh` 重新生成。
+1. 在「设置 → 设备与解码能力」核对包名和 EXO 内核版本，记录实际 Android API、ABI、可用内存、堆上限、显示模式、刷新率及 H.264 / HEVC 解码器声明。驱动缺报时记为未知。
+2. 在 X3 的设备页选择「测 1080p60」或「测 4K30」。两段内置无声测试片各 8 秒，彩条上有左右移动的白块，分别为 H.264 和 HEVC。无需配置或联网，播放结束显示本地首帧与帧计数，按返回键可提前退出。可用 `bash scripts/make-playback-samples.sh` 重新生成。
 3. 同一片源分别测试原版缓冲、X3 同步、X3 异步。测试时固定网络和投影仪运动补偿设置，每次只改一个变量。短测试片用于排查兼容性，持续性能另用长片测量。
 4. 播放后返回设备页，记录最近一次 EXO 首帧、解码器、渲染和丢弃帧数。首帧从设置媒体地址开始计时，不包括选片和站点解析。数值只在当前进程内保留，切换轨道或重新初始化解码器可能重置计数。
 5. 优先使用有线或信号稳定的 5 GHz 网络，在同一局域网里验证配置服务。对比本地与网络播放，区分解码和传输瓶颈。
@@ -62,14 +73,18 @@
 
 ## 构建和离线检查
 
-使用 JDK 17、Android SDK 33、项目自带的 Gradle Wrapper。Python32 构建另需 Python 3.8。旧 Cling Maven 仓库不可用时，以下脚本从官方 Cling 2.1.2 和 Seamless 1.1.2 的固定提交构建依赖，不会向工程提交本地 JAR。
+使用 JDK 17、Android SDK 36、Build Tools 35.0.0 和项目自带的 Gradle 8.11.1 Wrapper。Python32 构建另需 Python 3.8。为兼容 API 23，保留 Chaquopy 15 系列，在 pyramid 模块用 AGP 的生成资源接口打包 Python 资源。旧 Cling Maven 仓库不可用时，以下脚本从官方 Cling 2.1.2 和 Seamless 1.1.2 的固定提交构建依赖，不会向工程提交本地 JAR。
 
 ```bash
 export TVBOX_BUILD_PYTHON="$(command -v python3.8)"
-bash scripts/build-with-cling.sh :app:assemblePython32Debug :app:assembleJavaDebug
+bash scripts/build-with-cling.sh :app:assemblePython32Release :app:assembleJavaDebug :player:testDebugUnitTest
 bash scripts/test-playback.sh
 bash scripts/test-lan.sh
 bash scripts/test-config.sh
 ```
 
-依赖缓存完备时，在脚本名后加 `--offline`。首次离线构建需要以 `CLING_DIR` 和 `SEAMLESS_DIR` 提供含相应提交的本地 Git 仓库。配置测试可追加自动化工程生成的 `config.json` 和 `sites.json` 路径。测试记录中只需保留上表信息，不要提交设备标识或订单原图。
+Release 构建输出到 `app/build/outputs/apk/python32/release/`，默认未签名。用自己的固定密钥签名后安装，后续更新保留同一签名。可用 `bash scripts/test-x3-apk.sh <已签名的 Python32 APK>` 检查包名、清单、Media3 和原生库。
+
+播放器测试使用 Robolectric 的 API 23 环境，覆盖离线准备、续播、重置与释放、协议选择、字幕解析和 HLS 错误重试。测试不验证投影仪的硬解、掉帧或音画同步。
+
+Gradle、Python 及 Robolectric 依赖缓存完备时，在构建脚本名后加 `--offline`。首次离线构建需要以 `CLING_DIR` 和 `SEAMLESS_DIR` 提供含相应提交的本地 Git 仓库。配置测试可追加自动化工程生成的 `config.json` 和 `sites.json` 路径。测试记录中只需保留上表信息，不要提交设备标识或订单原图。
