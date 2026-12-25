@@ -272,6 +272,11 @@ public class VodController extends BaseController {
     int myHandleSeconds = 10000;//闲置多少毫秒秒关闭底栏  默认6秒
 
     int videoPlayState = 0;
+    private boolean holdProgress;
+
+    public void holdProgressDuringRecovery(boolean hold) {
+        holdProgress = hold;
+    }
 
     private final Runnable myRunnable2 = new Runnable() {
         @SuppressLint("SetTextI18n")
@@ -1396,8 +1401,8 @@ public class VodController extends BaseController {
     @SuppressLint("SetTextI18n")
     @Override
     protected void setProgress(int duration, int position) {
-
-        if (mIsDragging) {
+        // 更换故障播放器时，保留当前集最后一次有效读数，直到新时间轴就绪。
+        if (mIsDragging || (holdProgress && duration <= 0)) {
             return;
         }
         super.setProgress(duration, position);

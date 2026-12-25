@@ -11,6 +11,7 @@ import androidx.media3.common.C;
 import androidx.media3.common.Format;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.ParserException;
+import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.ExperimentalApi;
 import androidx.media3.common.util.UnstableApi;
@@ -32,6 +33,8 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
 import java.util.Collections;
+
+import xyz.doikki.videoplayer.player.AbstractPlayer;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 23, manifest = Config.NONE)
@@ -73,11 +76,41 @@ public class Media3SmokeTest {
     }
 
     @Test
+    public void errorAfterReadyKeepsPositionAndNotifiesViewInsteadOfRestarting() {
+        ExoMediaPlayer player = ExoMediaPlayerFactory.create().createPlayer(RuntimeEnvironment.getApplication());
+        player.initPlayer();
+        int[] errors = {0};
+        player.setPlayerEventListener(new AbstractPlayer.PlayerEventListener() {
+            @Override public void onError() { errors[0]++; }
+            @Override public void onCompletion() {}
+            @Override public void onInfo(int what, int extra) {}
+            @Override public void onPrepared() {}
+            @Override public void onVideoSizeChanged(int width, int height) {}
+        });
+        try {
+            player.currentPlayPath = BASE + "extensionless";
+            player.mMediaSource = new SilenceMediaSource.Factory().setDurationUs(360_000_000L).createMediaSource();
+            player.setStartPosition(0);
+            player.prepareAsync();
+            player.onPlaybackStateChanged(Player.STATE_READY);
+            player.seekTo(47_500);
+            player.onPlayerError(new PlaybackException("test", null, PlaybackException.ERROR_CODE_IO_UNSPECIFIED));
+            assertEquals(1, errors[0]);
+            assertEquals(47_500L, player.getCurrentPosition());
+            assertTrue(player.mMediaSource instanceof SilenceMediaSource);
+        } finally {
+            player.release();
+        }
+    }
+
+    @Test
     public void choosesMediaSourcesWithoutOpeningStreams() {
         ExoMediaSourceHelper helper = ExoMediaSourceHelper.getInstance(RuntimeEnvironment.getApplication());
         assertTrue(helper.getMediaSource(BASE + "episode.mp4") instanceof ProgressiveMediaSource);
         assertTrue(helper.getMediaSource(BASE + "live/radio.mp3") instanceof ProgressiveMediaSource);
         assertTrue(helper.getMediaSource(BASE + "list.M3U8?token=test") instanceof HlsMediaSource);
+        assertTrue(helper.getMediaSource("http://127.0.0.1:9978/proxy?do=m3u8&url=https%3A%2F%2Fmedia.example")
+                instanceof HlsMediaSource);
         assertTrue(helper.getMediaSource(BASE + "manifest.mpd") instanceof DashMediaSource);
         assertTrue(helper.getMediaSource("rtsp://media.example/channel") instanceof RtspMediaSource);
         assertTrue(helper.getMediaSource("rtmp://media.example/live/1") instanceof ProgressiveMediaSource);

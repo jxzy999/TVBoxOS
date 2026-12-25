@@ -87,6 +87,8 @@ public class ExoPlayer extends ExoMediaPlayer {
             mInternalPlayer.setMediaSource(mMediaSource, position);
             mInternalPlayer.prepare();
             mInternalPlayer.setPlayWhenReady(true);
+            // BUFFERING 到 BUFFERING 不一定产生新的状态回调。
+            scheduleBufferingCheck();
         }
     };
 

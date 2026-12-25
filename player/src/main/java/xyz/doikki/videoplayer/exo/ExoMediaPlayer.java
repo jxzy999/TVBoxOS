@@ -17,6 +17,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.LoadControl;
 import androidx.media3.exoplayer.RenderersFactory;
+import androidx.media3.exoplayer.hls.HlsMediaSource;
 import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import androidx.media3.exoplayer.trackselection.TrackSelector;
@@ -307,7 +308,9 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
     }
 
     private boolean retryAsHls(PlaybackException error) {
-        if (mRetriedAsHls || mInternalPlayer == null || currentPlayPath == null) {
+        // 只在首次识别格式时尝试 HLS。开播后的分片错误不能退回初始播放位置。
+        if (!mIsPreparing || mMediaSource instanceof HlsMediaSource || mRetriedAsHls
+                || mInternalPlayer == null || currentPlayPath == null) {
             return false;
         }
         if (!isParsingError(error)) {

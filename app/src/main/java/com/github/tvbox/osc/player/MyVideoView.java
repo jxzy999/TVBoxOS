@@ -73,6 +73,16 @@ public class MyVideoView extends VideoView implements DrawHandler.Callback {
         return mVideoSize;
     }
 
+    @Override
+    public void onError() {
+        // Media3 进入 IDLE 后仍保留断点。VideoView 切入 ERROR 后查询位置会返回 0。
+        if (mMediaPlayer instanceof ExoPlayer && isInPlaybackState()) {
+            long position = mMediaPlayer.getCurrentPosition();
+            if (position > 0) mCurrentPosition = position;
+        }
+        super.onError();
+    }
+
     public long getPlaybackPosition() {
         return mCurrentPosition;
     }

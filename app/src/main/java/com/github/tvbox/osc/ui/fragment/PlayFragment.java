@@ -63,6 +63,7 @@ import com.github.tvbox.osc.player.MyVideoView;
 import com.github.tvbox.osc.player.MusicPlaybackService;
 import com.github.tvbox.osc.player.TrackInfo;
 import com.github.tvbox.osc.player.TrackInfoBean;
+import com.github.tvbox.osc.player.VodRecovery;
 import com.github.tvbox.osc.player.controller.VodController;
 import com.github.tvbox.osc.player.danmu.DanmuLoadController;
 import com.github.tvbox.osc.server.ControlManager;
@@ -154,6 +155,8 @@ public class PlayFragment extends BaseLazyFragment {
     private Observer<JSONObject> playResultObserver;
     private JSONObject qualityResult;
     private Handler mHandler;
+    private final VodRecovery recovery = new VodRecovery();
+    private Runnable pendingRecovery;
     private boolean exitingPreview = false;
     private boolean audioPlayback;
     private boolean switchingPlayback;
@@ -294,11 +297,8 @@ public class PlayFragment extends BaseLazyFragment {
         ProgressManager progressManager = new ProgressManager() {
             @Override
             public void saveProgress(String url, long progress) {
+                // release() 也会保存断点，不能据此判定新的播放器已经就绪。
                 CacheManager.save(MD5.string2MD5(url), progress);
-                if (webPlayUrl != null && progress > 0) {
-                    markPlaybackStarted();
-                    hideTipOnUiThread();
-                }
             }
 
             @Override
@@ -402,6 +402,8 @@ public class PlayFragment extends BaseLazyFragment {
 
             @Override
             public void replay(boolean replay) {
+                clearRecovery();
+                playbackStarted = false;
                 autoRetryCount = 0;
                 hasAutoSwitchedPlayer = false;
                 triedLineFlags.clear();
@@ -422,7 +424,7 @@ public class PlayFragment extends BaseLazyFragment {
 
             @Override
             public void errReplay() {
-                errorWithRetry("视频播放出错", false);
+                handlePlayerError();
             }
 
             @Override
@@ -930,6 +932,48 @@ public class PlayFragment extends BaseLazyFragment {
         });
     }
 
+    private void clearRecovery() {
+        if (pendingRecovery != null) mHandler.removeCallbacks(pendingRecovery);
+        pendingRecovery = null;
+        recovery.reset();
+        if (mController != null) mController.holdProgressDuringRecovery(false);
+    }
+
+    // STATE_ERROR 是当前播放器的真实失败，不能像迟到的解析错误那样因已经开播而忽略。
+    private void handlePlayerError() {
+        if (mVideoView == null || pendingRecovery != null) return;
+        cancelPlayTimeout();
+        final AbstractPlayer failedPlayer = mVideoView.getMediaPlayer();
+        final boolean interrupted = playbackStarted || recovery.isRetrying();
+        final long position = mVideoView.getPlaybackPosition();
+        final long delay = interrupted ? recovery.nextDelayMs(position) : 0;
+        LOG.i("echo-vod-error position=" + position + ", retryDelay=" + delay);
+        if (interrupted) {
+            mController.holdProgressDuringRecovery(true);
+            if (delay >= 0) setTip("播放中断，正在恢复…", true, false);
+        }
+
+        // 状态通知仍在分发，等它结束再释放。切集、退出或主动重播后不得重启旧播放。
+        pendingRecovery = () -> {
+            if (!isResumed() || isHidden()) return;
+            pendingRecovery = null;
+            if (mVideoView == null || mVideoView.getMediaPlayer() != failedPlayer
+                    || mVideoView.getCurrentPlayState() != VideoView.STATE_ERROR) return;
+            if (!interrupted) {
+                if (autoRetry()) return;
+            } else if (delay >= 0) {
+                // 重新向当前站点取地址，release() 会先保存本集断点。
+                play(false, true);
+                return;
+            } else if (tryNextLineIfEnabled()) {
+                return;
+            }
+            stopMusicSessionForFailedPlayback();
+            setTip("播放中断，请重播或换源", false, true);
+        };
+        mHandler.postDelayed(pendingRecovery, Math.max(delay, 0));
+    }
+
     void errorWithRetry(String err, boolean finish) {
         if (isPlaybackStarted()) {
             cancelPlayTimeout();
@@ -1025,7 +1069,7 @@ public class PlayFragment extends BaseLazyFragment {
                         }
                         mController.hidePauseRoot();
                         boolean reusePlayer = !forceExoPlayer && mVideoView.getMediaPlayer() != null;
-                        if (!reusePlayer) hideTip();
+                        if (!reusePlayer && !recovery.isRetrying()) hideTip();
                         if (!reusePlayer && mVideoView.getMediaPlayer() != null) {
                             mVideoView.release();
                         }
@@ -1535,14 +1579,23 @@ public class PlayFragment extends BaseLazyFragment {
     @Override
     public void onResume() {
         super.onResume();
+        resumePendingRecovery();
         exitingPreview = false;
         if (mVideoView != null) {
             mVideoView.resume();
         }
     }
 
+    private void resumePendingRecovery() {
+        if (pendingRecovery != null && isResumed() && !isHidden()) {
+            mHandler.removeCallbacks(pendingRecovery);
+            mHandler.post(pendingRecovery);
+        }
+    }
+
     @Override
     public void onHiddenChanged(boolean hidden) {
+        if (!hidden) resumePendingRecovery();
         if (hidden) {
             if (mVideoView != null) {
                 mVideoView.pause();
@@ -1557,6 +1610,7 @@ public class PlayFragment extends BaseLazyFragment {
 
     @Override
     public void onDestroyView() {
+        clearRecovery();
         audioPlayback = false;
         switchingPlayback = false;
         MusicPlaybackService.stop(getContext(), this);
@@ -1932,6 +1986,11 @@ public class PlayFragment extends BaseLazyFragment {
     }
 
     public void play(boolean reset) {
+        play(reset, false);
+    }
+
+    private void play(boolean reset, boolean recovering) {
+        if (!recovering) clearRecovery();
         if(mVodInfo==null)return;
         boolean reusePlayer = reusePlayerOnSwitch && !releasePlayerOnSwitch;
         reusePlayerOnSwitch = false;
@@ -1947,7 +2006,7 @@ public class PlayFragment extends BaseLazyFragment {
             mPlayLoadErr.setVisibility(View.GONE);
             mPlayLoading.setVisibility(View.VISIBLE);
         } else {
-            setTip("正在获取播放信息", true, false);
+            setTip(recovering ? "播放中断，正在恢复…" : "正在获取播放信息", true, false);
         }
         String playTitleInfo = mVodInfo.name + " " + vs.name;
         mController.setTitle(playTitleInfo);
@@ -2193,10 +2252,6 @@ public class PlayFragment extends BaseLazyFragment {
     }
 
     void startSwitchLinePlayTimeout() {
-        if (!allowAutoSwitchLine) {
-            cancelPlayTimeout();
-            return;
-        }
         cancelPlayTimeout();
         LOG.i("echo-switchLinePlay start timeout");
         mHandler.sendEmptyMessageDelayed(MSG_SWITCH_LINE_PLAY_TIMEOUT, SWITCH_LINE_PLAY_TIMEOUT_MS);
@@ -2213,10 +2268,8 @@ public class PlayFragment extends BaseLazyFragment {
 
     public void setAutoSwitchLineEnabled(boolean enabled) {
         allowAutoSwitchLine = enabled;
-        if (!enabled) {
-            cancelPlayTimeout();
-            triedLineFlags.clear();
-        }
+        // 全屏不允许自动换线时，仍需检测解析和启动超时。
+        if (!enabled) triedLineFlags.clear();
     }
 
     public void setPreviewMode(boolean previewMode) {
@@ -2228,6 +2281,7 @@ public class PlayFragment extends BaseLazyFragment {
     }
 
     public void pauseForHidden() {
+        clearRecovery();
         cancelPlayTimeout();
         stopParse();
         playbackStarted = false;
@@ -2243,6 +2297,7 @@ public class PlayFragment extends BaseLazyFragment {
     }
 
     void markPlaybackStarted() {
+        mController.holdProgressDuringRecovery(false);
         playbackStarted = true;
         cancelPlayTimeout();
     }
