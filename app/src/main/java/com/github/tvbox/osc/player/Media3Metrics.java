@@ -69,6 +69,31 @@ final class Media3Metrics implements AnalyticsListener, Runnable {
         closed = true;
     }
 
+    // playback_end must stay the final row with "player" for existing log verifiers.
+    // The collector may deliver release callbacks after ExoPlayer.release() returns.
+    void releaseStarted(boolean surfaceReady) {
+        player.addAnalyticsListener(new AnalyticsListener() {
+            @Override public void onVideoDecoderReleased(EventTime time, String name) {
+                PerformanceLog.event("decoder_release", "releasedPlayer", id, "track", "video",
+                        "decoder", token(name));
+            }
+
+            @Override public void onPlayerError(EventTime time, PlaybackException error) {
+                PerformanceLog.event("release_error", "releasedPlayer", id, "code", error.errorCode);
+            }
+
+            @Override public void onPlayerReleased(EventTime time) {
+                PerformanceLog.event("player_released", "releasedPlayer", id);
+            }
+        });
+        PerformanceLog.event("release_start", "releasedPlayer", id, "surfaceReady", surfaceReady);
+    }
+
+    void releaseFinished(boolean returned, long durationMs) {
+        PerformanceLog.event("release_end", "releasedPlayer", id, "returned", returned,
+                "durationMs", durationMs);
+    }
+
     private static String state(int state) {
         switch (state) {
             case Player.STATE_BUFFERING: return "buffering";
@@ -209,6 +234,15 @@ final class Media3Metrics implements AnalyticsListener, Runnable {
         kind = decoderKind(decoder);
         PerformanceLog.event("decoder_init", "player", id, "track", "video", "decoder", decoder,
                 "decoderKind", kind, "initMs", ms);
+    }
+
+    @Override public void onVideoDecoderReleased(EventTime time, String name) {
+        if (!closed) PerformanceLog.event("decoder_release", "player", id, "track", "video",
+                "decoder", token(name));
+    }
+
+    void surfaceChanged(boolean attached, boolean valid) {
+        PerformanceLog.event("surface_set", "player", id, "attached", attached, "valid", valid);
     }
 
     @Override public void onAudioDecoderInitialized(EventTime time, String name, long at, long ms) {

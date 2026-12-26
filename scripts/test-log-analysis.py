@@ -55,3 +55,30 @@ with redirect_stdout(stream):
             dict(type="playback_end", run="one", player=1, t=24001, positionMs=24000)])
 assert "未记录到首帧，渲染计数为零" in stream.getvalue()
 print("PASS ended sample with no output frames")
+
+lifecycle = runpy.run_path(str(Path(__file__).with_name("analyze-x3-log.py")))["lifecycle"]
+
+
+def events(*rows):
+    out = StringIO()
+    with redirect_stdout(out):
+        lifecycle(rows)
+    return out.getvalue()
+
+
+start = dict(type="playback_start", run="one", player=1, engine="exo", live=False, t=1)
+other = dict(start, player=2)
+late = dict(type="video_sample", run="one", player=1, reason="periodic", t=5)
+end = dict(late, type="playback_end")
+releasing = dict(type="release_start", run="one", releasedPlayer=1, t=2)
+done = dict(releasing, type="release_end", returned=True, durationMs=35)
+assert events(start, other, late, late).count("点播会话重叠") == 1
+assert "重叠" not in events(start, other, end, late)
+assert "重叠" not in events(start, dict(other, run="two"), late)
+assert "重叠" not in events(start, dict(other, live=True), late)
+assert "重叠" not in events(start, other, dict(late, reason="release"))
+assert "尚未记录" in events(start, end, releasing, other)
+fixed = events(start, end, releasing, done, other)
+assert "正常返回" in fixed and "尚未记录" not in fixed and "重叠" not in fixed
+assert "释放时报错" in events(done, dict(releasing, type="release_error", code=1003))
+print("PASS cross-player lifecycle and release timing")

@@ -94,6 +94,45 @@ def summarize_player(rows):
         print(f"  加载错误 {sum(loads.values())} 次，HTTP 分布 {dict(loads)}")
 
 
+def lifecycle(rows):
+    """Use continued periodic samples as evidence. Missing end rows alone prove nothing."""
+    active, overlap, releasing = defaultdict(set), set(), set()
+    for r in rows:
+        event = r["type"]
+        run = r.get("run")
+        player = r.get("player", r.get("releasedPlayer"))
+        key = (run, player)
+        if event == "playback_start" and r.get("engine") == "exo" and r.get("live") is False:
+            for old in active[run]:
+                if old != player:
+                    overlap.add((run, old, player))
+            for old_run, old in sorted(releasing):
+                if old_run == run:
+                    print(f'{when(r)}  #{player} 启动时尚未记录 #{old} 释放返回')
+            active[run].add(player)
+        elif event == "video_sample" and r.get("reason") == "periodic":
+            for item in sorted(overlap):
+                old_run, old, new = item
+                if (old_run, old) == key:
+                    print(f'{when(r)}  点播会话重叠，#{new} 开始后 #{old} 仍在周期采样，'
+                          '请核查后台释放。采样不能证明硬件在同时解码。')
+                    overlap.remove(item)
+        elif event == "playback_end":
+            active[run].discard(player)
+            overlap = {item for item in overlap if item[:2] != key}
+        elif event == "release_start":
+            releasing.add(key)
+        elif event == "release_end":
+            releasing.discard(key)
+            outcome = "正常返回" if r.get("returned") else "未正常返回"
+            print(f'{when(r)}  #{player} 释放调用{outcome}，耗时 {r.get("durationMs", "?")} ms')
+        elif event == "release_error":
+            print(f'{when(r)}  #{player} 释放时报错，code={r.get("code", "?")}')
+        elif event in ("vod_suspend", "vod_resume"):
+            phase = "退后台保存" if event == "vod_suspend" else "回到原页读取"
+            print(f'{when(r)}  点播{phase}断点 {r["positionMs"]/1000:.3f} 秒')
+
+
 def report(rows):
     if not rows:
         raise ValueError("没有有效记录")
@@ -113,6 +152,7 @@ def report(rows):
     ui = [r for r in rows if r["type"] == "ui_sample"]
     if ui:
         print(f'界面主线程最长帧回调间隔 {max(r["maxGapMs"] for r in ui)} ms，静态界面绘制次数少属正常。')
+    lifecycle(rows)
     players = defaultdict(list)
     for row in rows:
         if row["type"] in ("crash", "resolve_timeout", "resolve_failure", "live_empty", "vod_error"):

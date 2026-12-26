@@ -211,6 +211,7 @@ public class ExoPlayer extends ExoMediaPlayer {
     public void setSurface(Surface surface) {
         super.setSurface(surface);
         surfaceReady = surface != null && surface.isValid();
+        if (metrics != null) metrics.surfaceChanged(surface != null, surfaceReady);
         if (pendingCheck && surfaceReady) {
             pendingCheck = false;
             super.prepareAsync();
@@ -295,6 +296,7 @@ public class ExoPlayer extends ExoMediaPlayer {
 
     @Override
     public void release() {
+        Media3Metrics releasing = metrics;
         closeMetrics();
         resetBufferingRecovery();
         if (mInternalPlayer != null) {
@@ -302,8 +304,16 @@ public class ExoPlayer extends ExoMediaPlayer {
                     mInternalPlayer.getVideoDecoderCounters());
         }
         onCuesListener = null;
-        super.release();
-        bufferingHandler = null;
+        if (releasing != null) releasing.releaseStarted(surfaceReady);
+        long start = SystemClock.elapsedRealtime();
+        boolean returned = false;
+        try {
+            super.release();
+            returned = true;
+        } finally {
+            bufferingHandler = null;
+            if (releasing != null) releasing.releaseFinished(returned, SystemClock.elapsedRealtime() - start);
+        }
     }
 
     private RenderersFactory buildRenderersFactory(Context context, int queue) {

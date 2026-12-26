@@ -30,12 +30,17 @@ python3 scripts/analyze-x3-log.py x3.jsonl
 | ui_sample / resources | 约 5 秒一组。UI 绘制次数、主线程帧回调间隔、进程 CPU（单核为 100%）、Java 与 native 堆、系统可用内存。静止页面绘制率低是正常现象。 |
 | playback_start / sample_result | 1.1.3 起，内置片的 sampleId 固定为 x3_avc、x3_hevc、x3_hdr、x3_hdr4k，顺序见[测试片说明](JMGO-X3.md#内置测试片)。结束、失败、超时和提前退出分别记为 ended、error、timeout、cancelled。普通片源不写入标识和播放地址。 |
 | video_format / surface / decoder_init | 视频编码、源分辨率、声明帧率、码率、色彩元数据、渲染表面、解码器和初始化耗时。Android 6 的硬件加速分类按名称推测。 |
+| surface_set / decoder_release | 播放期间调用 setSurface 后，attached 表示传入了非空表面，valid 表示该表面当时有效。decoder_release 是 Media3 报告的视频解码器释放回调。 |
+| playback_end / release_start / release_end | playback_end 标记当前片源采样结束，切源或重置也会出现。释放播放器时，release_start 记录最近一次设置表面的有效状态 surfaceReady。release_end 的 durationMs 是底层 release 调用耗时，returned 表示调用正常返回，抛出异常则为 false。 |
+| release_error / player_released | release_error 记录释放时 Media3 报告的错误码 code，含正常返回时仍可能发生的超时。player_released 表示收到了 Media3 的播放器释放回调。 |
 | first_frame / video_sample | 首帧延迟从设置播放地址算起。稳态窗口内用新渲染帧数除以实际经过时间得到 renderFps。另记录倍速、播放位置、缓冲时长、分片下载、送入解码器、渲染、丢弃及跳过的计数。 |
 | buffering_end / load_error / player_error / codec_error / audio_underrun | 分开记录启动、跳转、中途缓冲耗时、加载错误、播放器失败、编解码异常和音频欠载。HTTP 状态可能是本机代理转译后的值。 |
 | ijk_sample / view_state | IJK 原生指标含解码和输出帧率、缓存、原生丢帧率及解码器编号。系统播放器仅提供视图状态，外部播放器进程内部指标不可见。 |
 | vod_error / resolve_timeout / live_empty / crash | 断点和重试延迟、地址解析超时、无频道、尽力保留的未捕获 Java 异常类型与栈位置。没有异常记录不能排除系统杀进程或原生故障。 |
 
 按 run、player、epoch 分组，每组只取累计计数的最高值。掉帧率等于丢弃帧数除以渲染与丢弃帧数之和，跳转时跳过的帧单列。缺失或 -1 表示未知。运行中下载会截断尚未结束的缓冲区间。播放速度、源帧率、显示刷新率、应用是否在前台都可能影响结果。
+
+排查按主页键后再播放出现条纹时，按同一个 run 将释放记录的 releasedPlayer 对应到原 player。为兼容既有校验流程，带 player 的记录仍以 playback_end 结束。decoder_release 在播放期间使用 player，在释放阶段使用 releasedPlayer。对照旧实例的 release_end 与新实例的 decoder_init、first_frame。释放回调可能延后或缺失，单凭回调次序或 returned 为 true，无法确认投影仪驱动已完全回收硬解资源。旧版日志没有这些释放记录。
 
 若缓冲充足且持续掉帧，优先对比同一本地测试片的解码器和帧率。若缓冲先耗尽并伴随网络错误，优先核查片源和网络。进度前进但数秒没有新渲染帧时，应对照现场画面和音频。渲染计数无法判断视频内容本身是否全黑，也不能直接证明投影光学画质。
 
@@ -58,3 +63,9 @@ python3 scripts/analyze-x3-log.py x3.jsonl
 投影录屏中旧版系统列表只有标题可见。云端 AOSP 6.0 未能复现选项全部消失，旧版选中行与白底的亮度对比度仅约 1.1∶1。新版使用自绘深色全屏列表，以黄色标出当前焦点。按上、下移动，按确认播放。等待 Media3 首帧时会显示片名和计时，超过 8 秒仍无首帧会显示「尚未出画」。按返回重新选片，焦点保留。进度到达片尾而没有首帧时仍显示「未记录到首帧」。
 
 三台云端 API 23 ARMv7 模拟器覆盖安装后，用方向键和确认键分别测试四段和连续模式。单选进入的 sampleId 全部正确，按返回后四张截图分别与进入前一致。连续测试顺序为 x3_avc、x3_hevc、x3_hdr、x3_hdr4k，每段均有对应的 playback_end。两段 SDR 首帧分别为 8,642 和 10,161 毫秒，解码过慢触发超时。切换时采到一张黑帧，不能由单帧推算持续时间。两段 HDR10 均未渲染首帧，日志提示 Google HEVC 软件解码器不支持对应档次。结果页「再选一段」和按返回取消均已验证。投影仪实际显示、硬解和流畅度待真机确认。
+
+### HOME 后回到点播页
+
+1.1.5 在 Android 6 上于点播页暂停时（onPause），在较新系统上于点播页停止可见时（onStop），记录 `vod_suspend` 的 `state`、`positionMs` 和 `restart`，并释放内置视频播放器。纯音频仍按原来的音乐服务逻辑处理。回到同一页面时 `vod_resume` 表示读取当前剧集断点并重新解析。若从首页、历史记录进入另一个详情页，该新页面直接走正常开播流程，可能没有 `vod_resume`。
+
+运行 `python3 scripts/analyze-x3-log.py 导出的文件.jsonl`。在同一进程内，新一轮点播已经开始而旧播放器依旧产生周期采样时，脚本会注明两次播放的编号。检查旧播放器的 `playback_end`、`release_start` 和 `release_end` 是否在新编号启动前出现，新编号是否有 `first_frame`、递增的播放位置和渲染帧。日志被轮转、记录暂停或进程退出时，单独缺少结束事件不足以证明两个播放器重叠。投影输出是否有条纹，仍须结合实机画面判断。

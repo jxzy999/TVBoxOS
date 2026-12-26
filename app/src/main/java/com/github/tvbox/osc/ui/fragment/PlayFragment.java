@@ -159,6 +159,10 @@ public class PlayFragment extends BaseLazyFragment {
     private final VodRecovery recovery = new VodRecovery();
     private Runnable pendingRecovery;
     private boolean exitingPreview = false;
+    // URL callbacks can arrive on worker threads after the containing activity stopped.
+    private volatile boolean videoStopped;
+    private volatile int videoGeneration;
+    private boolean restartVideo;
     private boolean audioPlayback;
     private boolean switchingPlayback;
     private boolean reusePlayerOnSwitch;
@@ -259,6 +263,7 @@ public class PlayFragment extends BaseLazyFragment {
     }
 
     private void initView() {
+        videoStopped = false;
         EventBus.getDefault().register(this);
         mHandler = new Handler(new Handler.Callback() {
             @Override
@@ -943,7 +948,7 @@ public class PlayFragment extends BaseLazyFragment {
 
     // STATE_ERROR 是当前播放器的真实失败，不能像迟到的解析错误那样因已经开播而忽略。
     private void handlePlayerError() {
-        if (mVideoView == null || pendingRecovery != null) return;
+        if (videoStopped || mVideoView == null || pendingRecovery != null) return;
         cancelPlayTimeout();
         final AbstractPlayer failedPlayer = mVideoView.getMediaPlayer();
         final boolean interrupted = playbackStarted || recovery.isRetrying();
@@ -978,6 +983,7 @@ public class PlayFragment extends BaseLazyFragment {
     }
 
     void errorWithRetry(String err, boolean finish) {
+        if (videoStopped) return;
         if (isPlaybackStarted()) {
             cancelPlayTimeout();
             hideTipOnUiThread();
@@ -1007,6 +1013,7 @@ public class PlayFragment extends BaseLazyFragment {
     }
 
     void playUrl(String url, HashMap<String, String> headers) {
+        if (videoStopped) return;
         startSwitchLinePlayTimeout();
         url = attachProxySiteKey(url);
         if(!url.startsWith("data:application"))EventBus.getDefault().post(new RefreshEvent(RefreshEvent.TYPE_REFRESH, url));//更新播放地址
@@ -1026,18 +1033,21 @@ public class PlayFragment extends BaseLazyFragment {
         mController.playM3u8(url,headers);
     }
     public void goPlayUrl(String url, HashMap<String, String> headers) {
+        final int generation = videoGeneration;
+        if (videoStopped) return;
         LOG.i("echo-goPlayUrl:" + url);
         if (TextUtils.isEmpty(url)) {
             handleResolvePlayUrlFailed("获取播放地址为空");
             return;
         }
-        if(autoRetryCount==0)webPlayUrl=url;
         if (mActivity == null) return;
         if (!isAdded()) return;
         final String finalUrl = url;
         requireActivity().runOnUiThread(new Runnable() {
             @Override
             public void run() {
+                if (videoStopped || generation != videoGeneration) return;
+                if (autoRetryCount == 0) webPlayUrl = finalUrl;
                 stopParse();
                 if (mVideoView != null) {
                     if (finalUrl != null) {
@@ -1239,6 +1249,7 @@ public class PlayFragment extends BaseLazyFragment {
         playResultObserver = new Observer<JSONObject>() {
             @Override
             public void onChanged(JSONObject info) {
+                if (videoStopped) return;
                 if (info == null) publishQuality(null);
                 if (info != null) {
                     try {
@@ -1519,7 +1530,7 @@ public class PlayFragment extends BaseLazyFragment {
     }
 
     public void resumeFromMediaSession() {
-        if (mVideoView != null) {
+        if (!videoStopped && mVideoView != null) {
             mVideoView.start();
             updateMusicSession();
         }
@@ -1577,16 +1588,67 @@ public class PlayFragment extends BaseLazyFragment {
         if (mVideoView != null && !exitingPreview && !hasAudioOnlyPlayback()) {
             mVideoView.pause();
         }
+        // Android 6 may tear the Surface down before onStop. Release while the
+        // original output is still attached, before a codec needs a dummy Surface.
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.M) suspendVideo();
+    }
+
+    @Override
+    public void onStop() {
+        suspendVideo();
+        super.onStop();
+    }
+
+    private void suspendVideo() {
+        // HOME can leave this DetailActivity on the back stack while another one
+        // starts. Pausing alone keeps the X3 decoder alive after its Surface is lost.
+        if (!videoStopped && mVideoView != null && !hasAudioOnlyPlayback()) {
+            videoStopped = true;
+            videoGeneration++;
+            int state = mVideoView.getCurrentPlayState();
+            boolean active = mVideoView.getMediaPlayer() != null
+                    && state != VideoView.STATE_PLAYBACK_COMPLETED && state != VideoView.STATE_ERROR;
+            restartVideo = !exitingPreview && !requireActivity().isFinishing()
+                    && mVodInfo != null && mVodPlayerCfg != null && mVodPlayerCfg.optInt("pl", 2) < 10
+                    && (active || pendingRecovery != null || mHandler.hasMessages(MSG_RESOLVE_PLAY_URL_TIMEOUT)
+                        || mHandler.hasMessages(MSG_SWITCH_LINE_PLAY_TIMEOUT) || mHandler.hasMessages(MSG_PARSE_TIMEOUT));
+            if (sourceViewModel != null) sourceViewModel.cancelPlayRequest();
+            cancelPlayTimeout();
+            clearRecovery();
+            stopParse();
+            // release() saves the cached position. Refresh it before disposing the player.
+            mVideoView.getCurrentPosition();
+            PerformanceLog.event("vod_suspend", "positionMs", mVideoView.getPlaybackPosition(),
+                    "state", state, "restart", restartVideo);
+            mVideoView.release();
+            playbackStarted = false;
+            switchingPlayback = false;
+        }
     }
 
     @Override
     public void onResume() {
         super.onResume();
-        resumePendingRecovery();
         exitingPreview = false;
-        if (mVideoView != null) {
-            mVideoView.resume();
+        resumeVisibleVideo();
+    }
+
+    private void resumeVisibleVideo() {
+        if (!isResumed() || isHidden() || mVideoView == null) return;
+        videoStopped = false;
+        if (restartVideo) {
+            restartVideo = false;
+            if (requireActivity().isFinishing()) return;
+            // Resolve this fragment's episode again. Its signed URL or local proxy
+            // may have expired, and a newer screen may have advanced its bookmark.
+            ApiConfig.get().setCurrentPlaySourceKey(sourceKey);
+            PerformanceLog.event("vod_resume", "positionMs",
+                    TextUtils.isEmpty(progressKey) ? 0L : getSavedProgress(progressKey));
+            play(false);
+            return;
         }
+        resumePendingRecovery();
+        mVideoView.resume();
     }
 
     private void resumePendingRecovery() {
@@ -1598,21 +1660,19 @@ public class PlayFragment extends BaseLazyFragment {
 
     @Override
     public void onHiddenChanged(boolean hidden) {
-        if (!hidden) resumePendingRecovery();
-        if (hidden) {
-            if (mVideoView != null) {
-                mVideoView.pause();
-            }
-        } else {
-            if (mVideoView != null) {
-                mVideoView.resume();
-            }
-        }
         super.onHiddenChanged(hidden);
+        if (hidden) {
+            if (mVideoView != null) mVideoView.pause();
+        } else {
+            resumeVisibleVideo();
+        }
     }
 
     @Override
     public void onDestroyView() {
+        videoStopped = true;
+        videoGeneration++;
+        restartVideo = false;
         clearRecovery();
         audioPlayback = false;
         switchingPlayback = false;
@@ -1995,6 +2055,11 @@ public class PlayFragment extends BaseLazyFragment {
     private void play(boolean reset, boolean recovering) {
         if (!recovering) clearRecovery();
         if(mVodInfo==null)return;
+        if (videoStopped) {
+            if (!recovering && !exitingPreview) restartVideo = true;
+            return;
+        }
+        videoGeneration++;
         boolean reusePlayer = reusePlayerOnSwitch && !releasePlayerOnSwitch;
         reusePlayerOnSwitch = false;
         releasePlayerOnSwitch = false;
@@ -2284,6 +2349,9 @@ public class PlayFragment extends BaseLazyFragment {
     }
 
     public void pauseForHidden() {
+        restartVideo = false;
+        videoGeneration++;
+        if (sourceViewModel != null) sourceViewModel.cancelPlayRequest();
         clearRecovery();
         cancelPlayTimeout();
         stopParse();
@@ -2332,6 +2400,7 @@ public class PlayFragment extends BaseLazyFragment {
     }
 
     void handleResolvePlayUrlFailed(String err) {
+        if (videoStopped) return;
         PerformanceLog.event("resolve_failure");
         LOG.i("echo-resolvePlayUrl failed, try next line: " + err);
         if (sourceViewModel != null) sourceViewModel.cancelPlayRequest();
