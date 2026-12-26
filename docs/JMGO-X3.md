@@ -8,6 +8,20 @@
 
 1.1.2 增加[性能日志下载与实机分析](X3-logs.md)。设置内可暂停、清空或临时开放下载。无直播频道时按菜单仍可查看偏好设置。数据备份恢复时同时还原未显式设置的播放默认值，新增音轨选择备份。
 
+## 1.1.5 开发交接
+
+本次接续 1.1.2 的三个功能提交。构建参数见本文末尾。配置工程在 [TVBoxOS-Config 的 feature/video-discovery 分支](https://github.com/jxzy999/TVBoxOS-Config/tree/feature/video-discovery)，设备使用[固定订阅](https://raw.githubusercontent.com/jxzy999/TVBoxOS-Config/publish/config.json)。
+
+| 版本 | 代码定位 | 复核重点 |
+| --- | --- | --- |
+| 1.1.3 · `e9b5964` | `PlaybackSample`、`PlaybackCheck`、`app/src/main/assets/x3_*.mp4` | 4 段内置样片、连续切换、首帧和掉帧记录 |
+| 1.1.4 · `cc51baa` | `PlaybackSampleMenu`、`ModelSettingFragment` | 只用方向键和确定键逐段选片，返回后焦点可见 |
+| 1.1.5 · `ddbb5a3` | `PlayFragment.suspendVideo`、`resumeVisibleVideo`、`ExoPlayer`、`Media3Metrics` | Android 6 按主页时保存进度并释放原视频输出，回到可见页面后重新解析并续播 |
+
+**真机优先复测**。用同一条点播正常出画后按主页键，等十秒再从桌面打开。分别测试返回原详情、改播另一集、立即再按主页键。记录每次有无条纹、黑屏、进度归零及首帧时间。按[日志说明](X3-logs.md)核对同一会话中的 `vod_suspend`、旧播放器释放、`vod_resume` 与新播放器首帧。若系统杀掉进程，单独记录冷启动。音频独播不应用上述视频释放条件。
+
+交接时已用主机脚本检查播放策略、日志、备份、配置、局域网传输及 4 段素材的 3,600 帧，并验证现有 Python32 签名包。尚需在目标 X3 上确认回前台画面、持续硬解、掉帧和 HDR 色彩。新增订阅规则应另外在 API 23 模拟器中按站点验收。
+
 ## 安装与共存
 
 | 应用 | Android 安装包名 | 用途 |

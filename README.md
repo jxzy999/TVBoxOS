@@ -2,6 +2,8 @@
 
 本分支针对 2018 年款坚果 X3 4K 投影仪优化。开发前请查看[目标设备参数、播放策略与真机验收表](docs/JMGO-X3.md)。
 
+当前版本为 **1.1.5**（versionCode 7）。交接请先读[版本变更和回归步骤](docs/JMGO-X3.md#115-开发交接)，再看[性能日志](docs/X3-logs.md)和[配置工程的交接文档](https://github.com/jxzy999/TVBoxOS-Config/blob/feature/video-discovery/HANDOFF.md)。
+
 ## JSON 接口示例
 
     //searchable:搜索开关	        0:关闭 1:启用
