@@ -13,6 +13,7 @@ import com.github.tvbox.osc.R;
 import com.github.tvbox.osc.api.ApiConfig;
 import com.github.tvbox.osc.base.App;
 import com.github.tvbox.osc.bean.VodInfo;
+import com.github.tvbox.osc.diagnostics.PerformanceLog;
 import com.github.tvbox.osc.event.RefreshEvent;
 import com.github.tvbox.osc.event.ServerEvent;
 import com.github.tvbox.osc.receiver.PushReceiver;
@@ -147,6 +148,10 @@ public class RemoteServer extends NanoHTTPD {
             String fileName = session.getUri().trim();
             if (fileName.indexOf('?') >= 0) {
                 fileName = fileName.substring(0, fileName.indexOf('?'));
+            }
+            if (fileName.equals("/diagnostics") || fileName.startsWith("/diagnostics/")) {
+                return LogDownload.serve(fileName, session.getMethod(), PerformanceLog.downloadAllowed(),
+                        PerformanceLog::openSnapshot);
             }
             if (fileName.startsWith("/file/") && (session.getMethod() == Method.GET || session.getMethod() == Method.HEAD)) {
                 return serveLocalFile(session, fileName.substring(6));

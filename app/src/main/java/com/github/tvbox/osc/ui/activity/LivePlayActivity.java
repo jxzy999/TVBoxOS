@@ -115,6 +115,7 @@ import javax.xml.parsers.DocumentBuilderFactory;
 
 import xyz.doikki.videoplayer.exo.ExoMediaSourceHelper;
 import xyz.doikki.videoplayer.player.VideoView;
+import com.github.tvbox.osc.diagnostics.PerformanceLog;
 
 /**
  * @author pj567
@@ -263,6 +264,11 @@ public class LivePlayActivity extends BaseActivity {
 
         setLoadSir(findViewById(R.id.live_root));
         mVideoView = findViewById(R.id.mVideoView);
+        mVideoView.addOnStateChangeListener(new VideoView.SimpleOnStateChangeListener() {
+            @Override public void onPlayStateChanged(int state) {
+                PerformanceLog.event("view_state", "live", true, "state", state);
+            }
+        });
         switchChannelSnapshotOverlay = findViewById(R.id.switchChannelSnapshotOverlay);
         switchChannelSnapshotImage = findViewById(R.id.switchChannelSnapshotImage);
 
@@ -432,6 +438,7 @@ public class LivePlayActivity extends BaseActivity {
     private List<Epginfo> epgdata = new ArrayList<>();
 
     private void showEpg(Date date, ArrayList<Epginfo> arrayList) {
+        if (currentLiveChannelItem == null) return;
         boolean hasEpg = arrayList != null && arrayList.size() > 0;
         updateEpgPanelState(hasEpg);
         if (hasEpg) {
@@ -986,7 +993,7 @@ public class LivePlayActivity extends BaseActivity {
 
     @SuppressLint("SetTextI18n")
     private void showBottomEpg() {
-        if (isSHIYI){
+        if (isSHIYI || currentLiveChannelItem == null || channel_Name == null){
             return;
         }
         if (channel_Name.getChannelName() != null) {
@@ -1795,6 +1802,7 @@ public class LivePlayActivity extends BaseActivity {
     }
 
     private boolean playChannel(int channelGroupIndex, int liveChannelIndex, boolean changeSource) {
+        if (changeSource && !hasCurrentLiveChannelSource()) return false;
         if ((channelGroupIndex == currentChannelGroupIndex && liveChannelIndex == currentLiveChannelIndex && !changeSource)
                 || (changeSource && currentLiveChannelItem.getSourceNum() == 1)) {
            // showChannelInfo();
@@ -1814,6 +1822,7 @@ public class LivePlayActivity extends BaseActivity {
             Hawk.put(HawkConfig.LIVE_CHANNEL, currentLiveChannelItem.getChannelName());
         }
 
+        findViewById(R.id.liveEmptyHint).setVisibility(View.GONE);
         channel_Name = currentLiveChannelItem;
         currentLiveLookBackIndex=-1;
         epgListAdapter.setSelectedEpgIndex(-1);
@@ -1916,6 +1925,13 @@ public class LivePlayActivity extends BaseActivity {
         if (tvRightSettingLayout.getVisibility() == View.INVISIBLE) {
             //重新载入默认状态
             ApiConfig.get().refreshLiveApiHistoryItems();
+            if (liveSettingGroupList != ApiConfig.get().getLiveSettingGroupList()) {
+                initLiveSettingGroupList();
+            }
+            if (liveSettingGroupList.size() < 7) {
+                Toast.makeText(this, "直播设置尚未就绪，请稍后重试", Toast.LENGTH_SHORT).show();
+                return;
+            }
             loadCurrentSourceList();
             liveSettingGroupAdapter.setNewData(getVisibleLiveSettingGroupList());
             liveSettingGroupAdapter.setSelectedGroupIndex(-1);
@@ -2571,7 +2587,10 @@ public class LivePlayActivity extends BaseActivity {
                 liveSettingItemAdapter.selectItem(livePlayerManager.getLivePlayerType(), true, true);
                 break;
             case 6:
-                liveSettingItemAdapter.selectItem(getCurrentLiveApiHistoryIndex(), true, true);
+                int index = getCurrentLiveApiHistoryIndex();
+                if (index >= 0 && index < liveSettingItemAdapter.getData().size()) {
+                    liveSettingItemAdapter.selectItem(index, true, true);
+                }
                 break;
         }
         int scrollToPosition = liveSettingItemAdapter.getSelectedItemIndex();
@@ -2628,6 +2647,7 @@ public class LivePlayActivity extends BaseActivity {
     }
 
     private void clickSettingItem(int position) {
+        if (position < 0 || position >= liveSettingItemAdapter.getData().size()) return;
         int settingGroupIndex = liveSettingGroupAdapter.getSelectedGroupIndex();
         if (settingGroupIndex >= 0 && settingGroupIndex < 3 && !isCurrentLiveChannelValid()) {
             return;
@@ -3074,7 +3094,8 @@ public class LivePlayActivity extends BaseActivity {
 
     private int getDefaultSettingGroupIndex() {
         if (hasCurrentLiveChannelSource()) return 0;
-        return liveSettingGroupList != null && liveSettingGroupList.size() > 6 ? 6 : 0;
+        // 无频道时优先显示配置历史，没有历史则聚焦可操作的偏好设置。
+        return liveSettingGroupList.size() > 6 && !liveSettingGroupList.get(6).getLiveSettingItems().isEmpty() ? 6 : 4;
     }
 
     private ArrayList<LiveSettingGroup> getVisibleLiveSettingGroupList() {
@@ -3093,7 +3114,10 @@ public class LivePlayActivity extends BaseActivity {
     private void initLiveSettingGroupList() {
         liveSettingGroupList=ApiConfig.get().getLiveSettingGroupList();
         if (liveSettingGroupList.size() < 7) return;
-        liveSettingGroupList.get(3).getLiveSettingItems().get(Hawk.get(HawkConfig.LIVE_CONNECT_TIMEOUT, 1)).setItemSelected(true);
+        List<LiveSettingItem> timeouts = liveSettingGroupList.get(3).getLiveSettingItems();
+        int timeout = Hawk.get(HawkConfig.LIVE_CONNECT_TIMEOUT, 1);
+        if (timeout < 0 || timeout >= timeouts.size()) timeout = 1;
+        for (int i = 0; i < timeouts.size(); i++) timeouts.get(i).setItemSelected(i == timeout);
         liveSettingGroupList.get(4).getLiveSettingItems().get(0).setItemSelected(Hawk.get(HawkConfig.LIVE_SHOW_TIME, false));
         liveSettingGroupList.get(4).getLiveSettingItems().get(1).setItemSelected(Hawk.get(HawkConfig.LIVE_SHOW_NET_SPEED, false));
         liveSettingGroupList.get(4).getLiveSettingItems().get(2).setItemSelected(Hawk.get(HawkConfig.LIVE_CHANNEL_REVERSE, false));
@@ -3617,7 +3641,15 @@ public class LivePlayActivity extends BaseActivity {
     }
 
     private void setEmptyLiveChannelList(boolean releasePlayer) {
+        PerformanceLog.event("live_empty");
         clearLiveChannelList(releasePlayer);
-//        Toast.makeText(App.getInstance(), "源异常,请切换到其他源", Toast.LENGTH_SHORT).show();
+        ll_epg.setVisibility(View.GONE);
+        ll_right_top_loading.setVisibility(View.GONE);
+        ll_right_top_huikan.setVisibility(View.GONE);
+        backcontroller.setVisibility(View.GONE);
+        updateTopStatusVisibility();
+        boolean keepPlaying = !releasePlayer && mVideoView != null && mVideoView.isPlaying();
+        findViewById(R.id.liveEmptyHint).setVisibility(keepPlaying ? View.GONE : View.VISIBLE);
+        if (keepPlaying) Toast.makeText(this, "暂无新频道，继续播放当前频道", Toast.LENGTH_SHORT).show();
     }
 }

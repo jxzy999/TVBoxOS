@@ -39,6 +39,19 @@
 			android:indeterminate="true" />
 	</FrameLayout>
 
+    <TextView
+        android:id="@+id/liveEmptyHint"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="start|center_vertical"
+        android:layout_marginStart="@dimen/vs_80"
+        android:focusable="false"
+        android:lineSpacingExtra="@dimen/vs_10"
+        android:text="暂无直播频道\n按菜单键切换配置，或在设置中检查直播地址"
+        android:textColor="@android:color/white"
+        android:textSize="@dimen/ts_24"
+        android:visibility="gone" />
+
 	<TextView
 		android:id="@+id/tv_selected_channel"
 		android:layout_width="wrap_content"

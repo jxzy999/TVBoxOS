@@ -1,6 +1,7 @@
 package com.github.tvbox.osc.base;
 
 import android.app.Activity;
+import com.github.tvbox.osc.diagnostics.PerformanceLog;
 import androidx.multidex.MultiDexApplication;
 
 import com.github.tvbox.osc.bean.VodInfo;
@@ -39,6 +40,7 @@ public class App extends MultiDexApplication {
     public void onCreate() {
         super.onCreate();
         instance = this;
+        PerformanceLog.init(this);
         initParams();
         // OKGo
         OkGoHelper.init(); //台标获取
@@ -57,6 +59,11 @@ public class App extends MultiDexApplication {
                 .setSupportSubunits(Subunits.MM);
         QuickJSLoader.init();
         FileUtils.cleanPlayerCache();
+    }
+
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        PerformanceLog.event("trim_memory", "level", level);
     }
 
     private void initParams() {

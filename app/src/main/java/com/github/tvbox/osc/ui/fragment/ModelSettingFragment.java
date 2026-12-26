@@ -38,6 +38,7 @@ import com.github.tvbox.osc.ui.dialog.SearchRemoteTvDialog;
 import com.github.tvbox.osc.ui.dialog.SelectDialog;
 import com.github.tvbox.osc.ui.dialog.XWalkInitDialog;
 import com.github.tvbox.osc.player.DeviceDiagnostics;
+import com.github.tvbox.osc.diagnostics.LogDialog;
 import com.github.tvbox.osc.player.PlaybackProfile;
 import com.github.tvbox.osc.player.ProjectorSettings;
 import com.github.tvbox.osc.util.DanmuHelper;
@@ -173,6 +174,7 @@ public class ModelSettingFragment extends BaseLazyFragment {
         tvHomeDefaultShow = findViewById(R.id.tvHomeText);
         tvHomeDefaultShow.setText(Hawk.get(HawkConfig.DEFAULT_LOAD_LIVE, false) ? "直播" : "点播");
         bindPlaybackOptions();
+        findViewById(R.id.tvPerformanceLog).setOnClickListener(v -> LogDialog.show(mActivity));
         findViewById(R.id.tvDeviceInfo).setOnClickListener(v -> DeviceDiagnostics.show(mActivity));
         findViewById(R.id.llDebug).setOnClickListener(new View.OnClickListener() {
             @Override

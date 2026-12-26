@@ -1,6 +1,10 @@
 package com.github.tvbox.osc.player;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import com.github.tvbox.osc.diagnostics.PerformanceLog;
+import java.util.concurrent.atomic.AtomicInteger;
 import android.text.TextUtils;
 
 import com.github.tvbox.osc.api.ApiConfig;
@@ -29,6 +33,51 @@ import xyz.doikki.videoplayer.exo.ExoMediaSourceHelper;
 import xyz.doikki.videoplayer.ijk.IjkPlayer;
 
 public class IjkMediaPlayer extends IjkPlayer {
+
+    private static final AtomicInteger NEXT = new AtomicInteger();
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private String metricsId;
+    private final Runnable tick = new Runnable() {
+        @Override public void run() {
+            if (metricsId == null) return;
+            if (PerformanceLog.enabled()) {
+                try {
+                    PerformanceLog.event("ijk_sample", "player", metricsId,
+                            "playing", mMediaPlayer.isPlaying(), "positionMs", mMediaPlayer.getCurrentPosition(),
+                            "width", mMediaPlayer.getVideoWidth(), "height", mMediaPlayer.getVideoHeight(),
+                            "decoderId", mMediaPlayer.getVideoDecoder(),
+                            "decodeFps", mMediaPlayer.getVideoDecodeFramesPerSecond(),
+                            "outputFps", mMediaPlayer.getVideoOutputFramesPerSecond(),
+                            "dropRate", mMediaPlayer.getDropFrameRate(),
+                            "bufferMs", mMediaPlayer.getVideoCachedDuration());
+                } catch (RuntimeException | LinkageError ignored) {
+                    // Optional native counters vary by IJK build.
+                }
+            }
+            handler.postDelayed(this, 5000);
+        }
+    };
+
+    private void stopMetrics() {
+        handler.removeCallbacks(tick);
+        if (metricsId != null) PerformanceLog.event("playback_end", "player", metricsId);
+        metricsId = null;
+    }
+
+    @Override public void release() {
+        stopMetrics();
+        super.release();
+    }
+
+    @Override public void reset() {
+        stopMetrics();
+        super.reset();
+    }
+
+    @Override public boolean onError(IMediaPlayer mp, int what, int extra) {
+        PerformanceLog.event("player_error", "player", metricsId, "code", what, "extra", extra);
+        return super.onError(mp, what, extra);
+    }
 
     private IJKCode codec = null;
     protected String currentPlayPath;
@@ -138,6 +187,11 @@ public class IjkMediaPlayer extends IjkPlayer {
         setDataSourceHeader(headers);
         mMediaPlayer.setOption(tv.danmaku.ijk.media.player.IjkMediaPlayer.OPT_CATEGORY_FORMAT, "protocol_whitelist", "ijkio,ffio,async,cache,crypto,file,dash,http,https,ijkhttphook,ijkinject,ijklivehook,ijklongurl,ijksegment,ijktcphook,pipe,rtp,tcp,tls,udp,ijkurlhook,data");
         currentPlayPath = path;
+        stopMetrics();
+        metricsId = "ijk" + NEXT.incrementAndGet();
+        PerformanceLog.event("playback_start", "player", metricsId, "engine", "ijk",
+                "live", Hawk.get(HawkConfig.PLAYER_IS_LIVE, false));
+        handler.postDelayed(tick, 5000);
         super.setDataSource(path, null);
     }
 

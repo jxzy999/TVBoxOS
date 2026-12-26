@@ -16,6 +16,7 @@ import com.github.tvbox.osc.R;
 import com.github.tvbox.osc.base.App;
 import com.github.tvbox.osc.data.AppDataManager;
 import com.github.tvbox.osc.ui.adapter.BackupAdapter;
+import com.github.tvbox.osc.util.AudioTrackMemory;
 import com.github.tvbox.osc.util.FileUtils;
 import com.hjq.permissions.OnPermissionCallback;
 import com.hjq.permissions.Permission;
@@ -26,12 +27,14 @@ import org.jetbrains.annotations.NotNull;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Date;
-import java.util.Iterator;
+import java.util.Map;
 import java.util.List;
 
 public class BackupDialog extends BaseDialog {
@@ -128,45 +131,56 @@ public class BackupDialog extends BaseDialog {
         return result;
     }
 
+    private static SharedPreferences preferences(String name) {
+        return App.getInstance().getSharedPreferences(name, Context.MODE_PRIVATE);
+    }
+
+    private static String readSettings(File file) throws IOException {
+        byte[] data = FileUtils.readSimple(file);
+        if (data == null || data.length != file.length()) throw new IOException("Incomplete settings");
+        return new String(data, StandardCharsets.UTF_8);
+    }
+
+    private static void commit(SharedPreferences.Editor editor) throws IOException {
+        if (!editor.commit()) throw new IOException("Cannot write preferences");
+    }
+
     void restore(String dir) {
         try {
             File backup = new File(backupDirectory(), dir);
-            if (backup.exists()) {
-                File db = new File(backup, "sqlite");
-                if (AppDataManager.restore(db)) {
-                    byte[] data = FileUtils.readSimple(new File(backup, "hawk"));
-                    if (data != null) {
-                        String hawkJson = new String(data, "UTF-8");
-                        JSONObject jsonObject = new JSONObject(hawkJson);
-                        Iterator<String> it = jsonObject.keys();
-                        SharedPreferences sharedPreferences = App.getInstance().getSharedPreferences("Hawk2", Context.MODE_PRIVATE);
-                        while (it.hasNext()) {
-                            String key = it.next();
-                            String value = jsonObject.getString(key);
-                            if (key.equals("cipher_key")) {
-                                App.getInstance().getSharedPreferences("crypto.KEY_256", Context.MODE_PRIVATE).edit().putString(key, value).commit();
-                            } else {
-                                sharedPreferences.edit().putString(key, value).commit();
-                            }
-                        }
-                        Toast.makeText(getContext(), "恢复成功,即将自动重启应用!", Toast.LENGTH_SHORT).show();
-                        new Handler().postDelayed(new Runnable() {
-                            @Override
-                            public void run() {
-                                restartApp();
-                            }
-                        }, 3000);
-                    } else {
-                        Toast.makeText(getContext(), "Hawk恢复失败!", Toast.LENGTH_SHORT).show();
-                    }
-                } else {
-                    Toast.makeText(getContext(), "DB文件恢复失败!", Toast.LENGTH_SHORT).show();
-                }
+            // 完整读取并校验设置后再替换数据库，旧备份不包含音轨文件。
+            Map<String, String> changes = PlaybackBackup.hawkChanges(readSettings(new File(backup, "hawk")));
+            File audioFile = new File(backup, "audio_tracks");
+            Map<String, Integer> tracks = audioFile.exists()
+                    ? PlaybackBackup.audioTracks(readSettings(audioFile)) : null;
+            if (!AppDataManager.restore(new File(backup, "sqlite"))) {
+                Toast.makeText(getContext(), "数据库备份不可用", Toast.LENGTH_SHORT).show();
+                return;
             }
-        } catch (Throwable e) {
-            e.printStackTrace();
+            String cipherKey = changes.remove("cipher_key");
+            if (cipherKey != null) {
+                commit(preferences("crypto.KEY_256").edit().putString("cipher_key", cipherKey));
+            }
+            SharedPreferences.Editor hawk = preferences("Hawk2").edit();
+            for (Map.Entry<String, String> entry : changes.entrySet()) {
+                if (entry.getValue() == null) hawk.remove(entry.getKey());
+                else hawk.putString(entry.getKey(), entry.getValue());
+            }
+            commit(hawk);
+            if (tracks != null) {
+                SharedPreferences.Editor audio = preferences(AudioTrackMemory.PREFS_NAME).edit().clear();
+                for (Map.Entry<String, Integer> entry : tracks.entrySet()) {
+                    audio.putInt(entry.getKey(), entry.getValue());
+                }
+                commit(audio);
+            }
+            Toast.makeText(getContext(), "恢复成功，即将自动重启应用", Toast.LENGTH_SHORT).show();
+            new Handler().postDelayed(this::restartApp, 3000);
+        } catch (Exception e) {
+            Toast.makeText(getContext(), "恢复失败，请检查备份完整性和存储空间", Toast.LENGTH_LONG).show();
         }
     }
+
     private void restartApp() {
         Context context = getContext();
         if (context != null) {
@@ -179,38 +193,27 @@ public class BackupDialog extends BaseDialog {
         }
     }
     void backup() {
+        File backup = new File(backupDirectory(), new SimpleDateFormat("yyyy-MM-dd-HHmmss").format(new Date()));
+        if (!backup.mkdirs()) {
+            Toast.makeText(getContext(), "无法创建备份目录，请检查存储权限或稍后重试", Toast.LENGTH_SHORT).show();
+            return;
+        }
         try {
-            File file = backupDirectory();
-            if (!file.exists())
-                file.mkdirs();
-            Date now = new Date();
-            SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd-HHmmss");
-            File backup = new File(file, f.format(now));
-            backup.mkdirs();
-            File db = new File(backup, "sqlite");
-            if (AppDataManager.backup(db)) {
-                SharedPreferences sharedPreferences = App.getInstance().getSharedPreferences("Hawk2", Context.MODE_PRIVATE);
-                JSONObject jsonObject = new JSONObject();
-                for (String key : sharedPreferences.getAll().keySet()) {
-                    jsonObject.put(key, sharedPreferences.getString(key, ""));
-                }
-                sharedPreferences = App.getInstance().getSharedPreferences("crypto.KEY_256", Context.MODE_PRIVATE);
-                for (String key : sharedPreferences.getAll().keySet()) {
-                    jsonObject.put(key, sharedPreferences.getString(key, ""));
-                }
-                if (!FileUtils.writeSimple(jsonObject.toString().getBytes("UTF-8"), new File(backup, "hawk"))) {
-                    backup.delete();
-                    Toast.makeText(getContext(), "备份Hawk失败!", Toast.LENGTH_SHORT).show();
-                } else {
-                    Toast.makeText(getContext(), "备份成功!", Toast.LENGTH_SHORT).show();
-                }
-            } else {
-                Toast.makeText(getContext(), "DB文件不存在!", Toast.LENGTH_SHORT).show();
-                backup.delete();
+            if (!AppDataManager.backup(new File(backup, "sqlite"))) {
+                throw new IOException("Missing database");
             }
-        } catch (Throwable e) {
-            e.printStackTrace();
-            Toast.makeText(getContext(), "备份失败!", Toast.LENGTH_SHORT).show();
+            // 保持原有 hawk 文件结构，音轨索引使用独立的整数快照。
+            JSONObject hawk = new JSONObject(preferences("Hawk2").getAll());
+            hawk.put("cipher_key", preferences("crypto.KEY_256").getString("cipher_key", null));
+            JSONObject audio = new JSONObject(preferences(AudioTrackMemory.PREFS_NAME).getAll());
+            if (!FileUtils.writeSimple(audio.toString().getBytes(StandardCharsets.UTF_8), new File(backup, "audio_tracks"))
+                    || !FileUtils.writeSimple(hawk.toString().getBytes(StandardCharsets.UTF_8), new File(backup, "hawk"))) {
+                throw new IOException("Cannot write settings");
+            }
+            Toast.makeText(getContext(), "备份成功", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            FileUtils.recursiveDelete(backup);
+            Toast.makeText(getContext(), "备份失败，请检查存储空间", Toast.LENGTH_SHORT).show();
         }
     }
 

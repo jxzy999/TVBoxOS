@@ -6,6 +6,8 @@
 - 首选构建为 `python32Release`，延续原有 Python 3.8 和 32 位 ARM 插件环境。最低系统为 Android 6.0（API 23）。
 - 已在云端 Android 6.0 ARM32 模拟器测试 HLS 点播中断。仍待 X3 真机验证硬解、分辨率、音画同步和长时稳定性。
 
+1.1.2 增加[性能日志下载与实机分析](X3-logs.md)。设置内可暂停、清空或临时开放下载。无直播频道时按菜单仍可查看偏好设置。数据备份恢复时同时还原未显式设置的播放默认值，新增音轨选择备份。
+
 ## 安装与共存
 
 | 应用 | Android 安装包名 | 用途 |
@@ -69,6 +71,9 @@ Android 为两个包分别分配应用数据目录。首次安装 X3 需要单�
 | 1.1.1 首轮测试包 | 第 156 秒 | 记录 155.308 秒的断点，恢复后观察到 201.44 秒。 |
 | 1.1.1 交付包 | 第 156 秒 | 分片连续返回 14 次 HTTP 503。断点 155.331 秒，重取一次清单，约 5.7 秒后恢复首帧，继续播放到 202.62 / 360 秒。 |
 | 1.1.1 交付包 | 第 12 秒持续失败 | 保存 11.462 秒的断点。自动重试两次后显示「播放中断，请重播或换源」，底栏保留 00:11 / 06:00。恢复测试源后退出再点播放，从第 8–12 秒的分片续播并跨过故障点。 |
+| 1.1.2 交付包 | 第 48 秒 | 预取时该分片连续 12 次返回 503，代理向播放器返回 500。在 41.738 秒处触发恢复，约 5 秒后重新出画，自动续播到 66.40 秒。下载的性能日志包含两段播放记录与错误码。 |
+
+1.1.2 另外在无频道时反复打开菜单，验证无崩溃且不显示占位频道。数据备份回归覆盖从默认「自动」改成「异步」后再恢复，应用重启后显示「自动」。真机测试的操作和字段说明见[性能日志](X3-logs.md)。
 
 ### 在模拟器重跑
 
@@ -110,6 +115,9 @@ bash scripts/build-with-cling.sh :app:assemblePython32Release :app:assembleJavaD
 bash scripts/test-playback.sh
 bash scripts/test-lan.sh
 bash scripts/test-config.sh
+bash scripts/test-backup.sh
+bash scripts/test-logs.sh
+python3 scripts/test-log-analysis.py
 ```
 
 Release 构建输出到 `app/build/outputs/apk/python32/release/`，默认未签名。用自己的固定密钥签名后安装，后续更新保留同一签名。可用 `bash scripts/test-x3-apk.sh <已签名的 Python32 APK>` 检查包名、清单、Media3 和原生库。

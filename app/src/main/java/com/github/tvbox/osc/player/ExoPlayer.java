@@ -95,10 +95,14 @@ public class ExoPlayer extends ExoMediaPlayer {
     private long dataSourceStartMs = C.TIME_UNSET;
     private String decoderName = "未知";
     private final int targetBytes;
+    private final boolean live;
+    private final PlaybackProfile profile;
+    private Media3Metrics metrics;
 
     public ExoPlayer(Context context, boolean live) {
         super(context);
-        PlaybackProfile profile = ProjectorSettings.profile(context, live);
+        this.live = live;
+        profile = ProjectorSettings.profile(context, live);
         targetBytes = profile.targetBytes;
         DefaultLoadControl.Builder load = new DefaultLoadControl.Builder();
         if (!profile.original) {
@@ -127,6 +131,7 @@ public class ExoPlayer extends ExoMediaPlayer {
             public void onRenderedFirstFrame() {
                 if (dataSourceStartMs == C.TIME_UNSET) return;
                 long elapsed = SystemClock.elapsedRealtime() - dataSourceStartMs;
+                if (metrics != null) metrics.firstFrame(elapsed);
                 RecentPlayback.record(elapsed, decoderName, mInternalPlayer.getVideoFormat(),
                         mInternalPlayer.getVideoDecoderCounters(), targetBytes);
                 LOG.i("echo-exo-first-frame ms=" + elapsed);
@@ -176,6 +181,8 @@ public class ExoPlayer extends ExoMediaPlayer {
 
     @Override
     public void setDataSource(String path, Map<String, String> headers) {
+        closeMetrics();
+        if (mInternalPlayer != null) metrics = new Media3Metrics(mInternalPlayer, live, profile);
         resetBufferingRecovery();
         defaultSubtitleTrackSelected = false;
         defaultSubtitleTrackSelectionClosed = false;
@@ -183,6 +190,17 @@ public class ExoPlayer extends ExoMediaPlayer {
         decoderName = "未知";
         dataSourceStartMs = SystemClock.elapsedRealtime();
         super.setDataSource(path, headers);
+    }
+
+    @Override
+    public void onPlayerError(PlaybackException error) {
+        if (metrics != null) metrics.playerError(error);
+        super.onPlayerError(error);
+    }
+
+    private void closeMetrics() {
+        if (metrics != null) metrics.close();
+        metrics = null;
     }
 
     private boolean shouldCheckBuffering() {
@@ -244,12 +262,14 @@ public class ExoPlayer extends ExoMediaPlayer {
 
     @Override
     public void reset() {
+        closeMetrics();
         resetBufferingRecovery();
         super.reset();
     }
 
     @Override
     public void release() {
+        closeMetrics();
         resetBufferingRecovery();
         if (mInternalPlayer != null) {
             logBufferingDecoder("release", "video", mInternalPlayer.getVideoFormat(),

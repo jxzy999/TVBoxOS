@@ -111,6 +111,8 @@ public class ApiConfig {
         gson = new Gson();
         Hawk.put(HawkConfig.LIVE_GROUP_LIST,new JsonArray());
         loadDefaultConfig();
+        // 直播配置加载失败时，仍可通过菜单切换到已有配置。
+        initLiveSettings();
     }
 
     public static ApiConfig get() {
@@ -1015,7 +1017,7 @@ public class ApiConfig {
         LOG.i("echo-api-live-config-----------load");
     }
 
-    private final List<LiveSettingGroup> liveSettingGroupList = new ArrayList<>();
+    private volatile List<LiveSettingGroup> liveSettingGroupList;
     private void initLiveSettings() {
         ArrayList<String> groupNames = new ArrayList<>(Arrays.asList("线路选择", "画面比例", "播放解码", "超时换源", "偏好设置", "多源切换", "配置切换"));
         ArrayList<ArrayList<String>> itemsArrayList = new ArrayList<>();
@@ -1035,7 +1037,8 @@ public class ApiConfig {
         itemsArrayList.add(yumItems);
         itemsArrayList.add(liveApiHistoryItems);
 
-        liveSettingGroupList.clear();
+        // 后台刷新配置时，旧菜单可能仍在显示。整组构建完后再替换。
+        List<LiveSettingGroup> groups = new ArrayList<>(groupNames.size());
         for (int i = 0; i < groupNames.size(); i++) {
             LiveSettingGroup liveSettingGroup = new LiveSettingGroup();
             ArrayList<LiveSettingItem> liveSettingItemList = new ArrayList<>();
@@ -1048,8 +1051,9 @@ public class ApiConfig {
                 liveSettingItemList.add(liveSettingItem);
             }
             liveSettingGroup.setLiveSettingItems(liveSettingItemList);
-            liveSettingGroupList.add(liveSettingGroup);
+            groups.add(liveSettingGroup);
         }
+        liveSettingGroupList = groups;
         refreshLiveApiHistoryItems();
     }
 

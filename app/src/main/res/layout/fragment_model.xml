@@ -808,6 +808,19 @@
                     android:text="设备与解码能力"
                     android:textColor="@android:color/white"
                     android:textSize="@dimen/ts_24" />
+                <TextView
+                    android:id="@+id/tvPerformanceLog"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginLeft="@dimen/vs_5"
+                    android:layout_weight="1"
+                    android:background="@drawable/shape_setting_model_focus"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:singleLine="true"
+                    android:text="性能日志"
+                    android:textColor="@android:color/white"
+                    android:textSize="@dimen/ts_24" />
             </LinearLayout>
 
             <LinearLayout

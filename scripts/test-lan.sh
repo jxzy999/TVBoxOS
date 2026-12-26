@@ -17,8 +17,10 @@ if [[ -z "${NANOHTTPD_JAR:-}" ]]; then
 fi
 if [[ -n "${NANOHTTPD_JAR:-}" ]]; then
     javac --release 8 -encoding UTF-8 -cp "$out:$NANOHTTPD_JAR" -d "$out" \
-        "$src/FileDownload.java" "$tests/FileDownloadTest.java"
+        "$src/FileDownload.java" "$tests/FileDownloadTest.java" \
+        "$src/LogDownload.java" "$tests/LogDownloadTest.java"
     java -ea -Djava.io.tmpdir="$out" -cp "$out:$NANOHTTPD_JAR" com.github.tvbox.osc.server.FileDownloadTest
+    java -ea -Djava.io.tmpdir="$out" -cp "$out:$NANOHTTPD_JAR" com.github.tvbox.osc.server.LogDownloadTest
 else
     echo "Set NANOHTTPD_JAR to also run local HTTP checks."
 fi

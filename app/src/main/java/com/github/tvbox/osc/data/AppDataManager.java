@@ -2,6 +2,7 @@ package com.github.tvbox.osc.data;
 
 import android.annotation.SuppressLint;
 import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteException;
 
 import androidx.annotation.NonNull;
@@ -112,7 +113,7 @@ public class AppDataManager {
         return DB_NAME + ".v" + DB_FILE_VERSION + ".db";
     }
 
-    public static AppDataBase get() {
+    public static synchronized AppDataBase get() {
         if (manager == null) {
             throw new RuntimeException("AppDataManager is no init");
         }
@@ -140,30 +141,37 @@ public class AppDataManager {
         return dbInstance;
     }
 
-    public static boolean backup(File path) throws IOException {
-        if (dbInstance != null && dbInstance.isOpen()) {
-            dbInstance.close();
-        }
-        File db = App.getInstance().getDatabasePath(dbPath());
-        if (db.exists()) {
-            FileUtils.copyFile(db, path);
-            return true;
-        } else {
-            return false;
-        }
+    private static void closeDatabase() {
+        if (dbInstance != null) dbInstance.close();
+        dbInstance = null;
     }
 
-    public static boolean restore(File path) throws IOException {
-        if (dbInstance != null && dbInstance.isOpen()) {
-            dbInstance.close();
-        }
+    public static synchronized boolean backup(File path) throws IOException {
         File db = App.getInstance().getDatabasePath(dbPath());
-        if (db.exists()) {
-            db.delete();
+        // 新安装尚未产生播放记录时也可以备份设置。
+        if (!db.isFile()) get().getOpenHelper().getWritableDatabase();
+        closeDatabase();
+        FileUtils.copyFile(db, path);
+        return path.length() > 0 && path.length() == db.length();
+    }
+
+    public static synchronized boolean restore(File path) throws IOException {
+        if (!path.isFile() || path.length() < 100) return false;
+        File db = App.getInstance().getDatabasePath(dbPath());
+        File directory = db.getParentFile();
+        if (directory == null || (!directory.isDirectory() && !directory.mkdirs())) return false;
+        // 先在同一目录写入、核验副本，再替换原库，避免不完整备份删除现有记录。
+        File staged = File.createTempFile("restore-", ".db", directory);
+        try {
+            FileUtils.copyFile(path, staged);
+            if (staged.length() != path.length()) return false;
+            try (SQLiteDatabase candidate = SQLiteDatabase.openDatabase(staged.getPath(), null, SQLiteDatabase.OPEN_READONLY)) {
+                if (!candidate.isDatabaseIntegrityOk()) return false;
+            }
+            closeDatabase();
+            return staged.renameTo(db);
+        } finally {
+            if (staged.exists()) staged.delete();
         }
-        if (!db.getParentFile().exists())
-            db.getParentFile().mkdirs();
-        FileUtils.copyFile(path, db);
-        return true;
     }
 }

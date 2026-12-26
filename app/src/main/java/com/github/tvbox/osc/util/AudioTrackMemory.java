@@ -10,7 +10,7 @@ import android.util.Pair;
 public class AudioTrackMemory {
     private static AudioTrackMemory instance;
     private final SharedPreferences prefs;
-    private static final String PREFS_NAME = "audio_track_prefs";
+    public static final String PREFS_NAME = "audio_track_prefs";
     private static final String KEY_GROUP_SUFFIX = "_group";
     private static final String KEY_TRACK_SUFFIX = "_track";
 

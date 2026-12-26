@@ -64,6 +64,7 @@ import com.github.tvbox.osc.player.MusicPlaybackService;
 import com.github.tvbox.osc.player.TrackInfo;
 import com.github.tvbox.osc.player.TrackInfoBean;
 import com.github.tvbox.osc.player.VodRecovery;
+import com.github.tvbox.osc.diagnostics.PerformanceLog;
 import com.github.tvbox.osc.player.controller.VodController;
 import com.github.tvbox.osc.player.danmu.DanmuLoadController;
 import com.github.tvbox.osc.server.ControlManager;
@@ -310,6 +311,7 @@ public class PlayFragment extends BaseLazyFragment {
         mVideoView.addOnStateChangeListener(new VideoView.SimpleOnStateChangeListener() {
             @Override
             public void onPlayStateChanged(int playState) {
+                PerformanceLog.event("view_state", "live", false, "state", playState);
                 if (webPlayUrl != null && isStartedPlayState(playState)) {
                     markPlaybackStarted();
                     hideTipOnUiThread();
@@ -948,6 +950,7 @@ public class PlayFragment extends BaseLazyFragment {
         final long position = mVideoView.getPlaybackPosition();
         final long delay = interrupted ? recovery.nextDelayMs(position) : 0;
         LOG.i("echo-vod-error position=" + position + ", retryDelay=" + delay);
+        PerformanceLog.event("vod_error", "positionMs", position, "interrupted", interrupted, "retryDelayMs", delay);
         if (interrupted) {
             mController.holdProgressDuringRecovery(true);
             if (delay >= 0) setTip("播放中断，正在恢复…", true, false);
@@ -2318,6 +2321,7 @@ public class PlayFragment extends BaseLazyFragment {
     }
 
     void handleResolvePlayUrlTimeout() {
+        PerformanceLog.event("resolve_timeout");
         LOG.i("echo-resolvePlayUrl timeout, try next line");
         if (sourceViewModel != null) sourceViewModel.cancelPlayRequest();
         stopParse();
@@ -2328,6 +2332,7 @@ public class PlayFragment extends BaseLazyFragment {
     }
 
     void handleResolvePlayUrlFailed(String err) {
+        PerformanceLog.event("resolve_failure");
         LOG.i("echo-resolvePlayUrl failed, try next line: " + err);
         if (sourceViewModel != null) sourceViewModel.cancelPlayRequest();
         stopParse();
