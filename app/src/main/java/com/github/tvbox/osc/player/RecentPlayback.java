@@ -31,6 +31,10 @@ final class RecentPlayback {
         last = null;
     }
 
+    static boolean hasFirstFrame() {
+        return last != null;
+    }
+
     static String sampleSummary() {
         RecentPlayback session = last;
         if (session == null) return "未记录到首帧";

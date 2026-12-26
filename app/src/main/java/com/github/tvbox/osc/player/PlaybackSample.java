@@ -19,6 +19,11 @@ enum PlaybackSample {
         this.fps = fps;
     }
 
+    static PlaybackSample[] selection(int position) {
+        PlaybackSample[] all = values();
+        return position == 0 ? all : new PlaybackSample[]{all[position - 1]};
+    }
+
     static PlaybackSample fromUri(String path) {
         for (PlaybackSample sample : values()) {
             if (sample.uri.equals(path)) return sample;

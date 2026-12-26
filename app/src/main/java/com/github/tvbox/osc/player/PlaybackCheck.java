@@ -5,7 +5,11 @@ import android.app.AlertDialog;
 import android.app.Dialog;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.WindowManager;
+import android.widget.TextView;
 import android.widget.FrameLayout;
 
 import androidx.lifecycle.Lifecycle;
@@ -28,32 +32,30 @@ public final class PlaybackCheck extends Dialog {
     private final LifecycleEventObserver observer = (owner, event) -> {
         if (event == Lifecycle.Event.ON_STOP) dismiss();
     };
+    private final int selected;
     private int index;
     private VideoView<ExoPlayer> video;
 
     public static void showMenu(Activity host) {
-        if (host == null || host.isFinishing() || host.isDestroyed()) return;
-        PlaybackSample[] samples = PlaybackSample.values();
-        String[] items = new String[samples.length + 1];
-        items[0] = "连续测试全部四段（约 2 分钟）";
-        for (int i = 0; i < samples.length; i++) items[i + 1] = samples[i].label;
-        AlertDialog menu = new AlertDialog.Builder(host)
-                .setTitle("内置测试片 · 每段 24 秒 · 静音" +
-                        (PerformanceLog.enabled() ? "" : "\n性能日志已暂停"))
-                .setItems(items, (d, which) -> {
-                    if (host.isFinishing() || host.isDestroyed()) return;
-                    PlaybackSample[] selection = which == 0 ? samples :
-                            new PlaybackSample[]{samples[which - 1]};
-                    new PlaybackCheck(host, selection).show();
-                }).show();
-        menu.getListView().requestFocus();
-        menu.getListView().setSelection(0);
+        showMenu(host, 0);
     }
 
-    private PlaybackCheck(Activity activity, PlaybackSample[] clips) {
+    private static void showMenu(Activity host, int selected) {
+        if (host == null || host.isFinishing() || host.isDestroyed()) return;
+        new PlaybackSampleMenu(host, selected).show();
+    }
+
+    static void start(Activity host, int selected) {
+        PlaybackCheck check = new PlaybackCheck(host, selected);
+        check.setOnCancelListener(dialog -> showMenu(host, selected));
+        check.show();
+    }
+
+    private PlaybackCheck(Activity activity, int selected) {
         super(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
         this.activity = activity;
-        this.clips = clips;
+        this.selected = selected;
+        this.clips = PlaybackSample.selection(selected);
         setOwnerActivity(activity);
         stage = new FrameLayout(activity);
         setContentView(stage);
@@ -91,8 +93,39 @@ public final class PlaybackCheck extends Dialog {
             }
         });
         stage.addView(current);
+        showStartup(current, sample, SystemClock.elapsedRealtime());
         main.postDelayed(() -> finished(current, "timeout", "播放超时，已停止"), 45000);
         current.start();
+    }
+
+    // On Android 6 a SurfaceView without a decoded frame can expose the settings window.
+    // STATE_PLAYING and a running playback clock do not imply that a frame was rendered.
+    private void showStartup(VideoView<ExoPlayer> current, PlaybackSample sample, long start) {
+        TextView message = new TextView(getContext());
+        message.setBackgroundColor(0xff0b1626);
+        message.setGravity(Gravity.CENTER);
+        message.setTextColor(0xffffffff);
+        message.setTextSize(TypedValue.COMPLEX_UNIT_PX,
+                getContext().getResources().getDisplayMetrics().heightPixels / 21f);
+        stage.addView(message);
+        Runnable update = new Runnable() {
+            private long lastSecond = -1;
+            @Override public void run() {
+                if (current != video || !isShowing()) return;
+                if (RecentPlayback.hasFirstFrame()) {
+                    stage.removeView(message);
+                    return;
+                }
+                long seconds = (SystemClock.elapsedRealtime() - start) / 1000;
+                if (lastSecond != seconds) {
+                    lastSecond = seconds;
+                    String status = seconds < 8 ? "正在等待首帧" : "尚未出画，请留意解码测试结果";
+                    message.setText(sample.label + "\n\n" + status + "  ·  " + seconds + " 秒\n\n按返回键重新选片");
+                }
+                main.postDelayed(this, 100);
+            }
+        };
+        update.run();
     }
 
     private void finished(VideoView<ExoPlayer> current, String outcome, String detail) {
@@ -108,7 +141,7 @@ public final class PlaybackCheck extends Dialog {
         if (activity.isFinishing() || activity.isDestroyed()) return;
         new AlertDialog.Builder(activity).setTitle("本地播放测试结果")
                 .setMessage(results.toString())
-                .setNegativeButton("再选一段", (d, which) -> showMenu(activity))
+                .setNegativeButton("再选一段", (d, which) -> showMenu(activity, selected))
                 .setPositiveButton("关闭", null).show();
     }
 
@@ -119,7 +152,7 @@ public final class PlaybackCheck extends Dialog {
         video = null;
         PerformanceLog.event("sample_result", "sampleId", clips[index].id, "outcome", outcome);
         old.release();
-        stage.removeView(old);
+        stage.removeAllViews();
     }
 
     @Override public void dismiss() {
