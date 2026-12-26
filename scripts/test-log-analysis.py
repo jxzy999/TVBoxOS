@@ -28,4 +28,30 @@ assert "渲染 100 帧  丢弃 3 帧  掉帧率 2.913%  跳过 2 帧" in text
 assert "平均渲染 25.00 fps" in text
 assert "掉帧率 未知" in text and "疑似画面停滞" in text
 assert text.count("#1") == 2
+assert "点播 #1" in text and "直播 #1" in text
 print("PASS playback grouping, cumulative counters, pauses, decoder reset, no-frame windows")
+
+stream = StringIO()
+with redirect_stdout(stream):
+    report([dict(type="session", run="one", t=1)] + [
+        dict(type="playback_start", run="one", player=i, engine="exo", live=False, t=1000,
+             sampleId=key)
+        for i, key in enumerate(["x3_avc", "x3_hevc", "x3_hdr", "x3_hdr4k", "private"], 1)] + [
+        dict(type="sample_result", run="one", t=2000, sampleId="x3_hdr", outcome="timeout")])
+text = stream.getvalue()
+assert "内置测试片 1080p60 H.264 SDR #1" in text
+assert "内置测试片 4K30 HEVC SDR #2" in text
+assert "内置测试片 1080p30 HEVC HDR10 #3" in text
+assert "内置测试片 4K30 HEVC HDR10 #4" in text
+assert "1080p30 HEVC HDR10 播放超时" in text
+assert "点播 #5" in text and "private" not in text
+print("PASS built-in sample identification before decoder initialization and unknown-ID fallback")
+
+stream = StringIO()
+with redirect_stdout(stream):
+    report([dict(type="session", run="one", t=1),
+            dict(type="playback_start", run="one", player=1, engine="exo", t=1, sampleId="x3_hdr"),
+            sample(1, 0, 0, 0, 0, state="ended"),
+            dict(type="playback_end", run="one", player=1, t=24001, positionMs=24000)])
+assert "未记录到首帧，渲染计数为零" in stream.getvalue()
+print("PASS ended sample with no output frames")

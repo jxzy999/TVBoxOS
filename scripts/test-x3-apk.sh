@@ -36,10 +36,11 @@ check('android:sharedUserId' not in manifest, 'sharedUserId')
 print('PASS X3 package, label, API 23 and private provider names')
 
 with ZipFile(apk) as z:
-    for name in ['assets/x3_avc.mp4', 'assets/x3_hevc.mp4', 'lib/armeabi-v7a/libffmpegJNI.so',
+    for name in ['assets/x3_avc.mp4', 'assets/x3_hevc.mp4', 'assets/x3_hdr.mp4', 'assets/x3_hdr4k.mp4',
+                 'lib/armeabi-v7a/libffmpegJNI.so',
                  'lib/armeabi-v7a/libpython3.8.so', 'assets/chaquopy/app.imy',
                  'assets/chaquopy/requirements-common.imy']:
-        check(z.getinfo(name).file_size > 0, name)
+        check(name in z.namelist() and z.getinfo(name).file_size > 0, name)
     config = json.loads(z.read('assets/chaquopy/build.json'))
     check(config['python_version'] == '3.8', 'Python version')
     for name in config['assets']:

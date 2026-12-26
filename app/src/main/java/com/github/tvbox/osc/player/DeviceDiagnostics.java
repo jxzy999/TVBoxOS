@@ -49,8 +49,7 @@ public final class DeviceDiagnostics {
         scroll.setFocusable(false);
         AlertDialog dialog = builder.setTitle("设备与解码能力")
                 .setView(scroll)
-                .setNeutralButton("测 1080p60", (d, which) -> new PlaybackCheck(activity, false).show())
-                .setNegativeButton("测 4K30", (d, which) -> new PlaybackCheck(activity, true).show())
+                .setNeutralButton("内置测试片", (d, which) -> PlaybackCheck.showMenu(activity))
                 .setPositiveButton("关闭", null)
                 .create();
         dialog.setOnKeyListener((d, key, event) -> {

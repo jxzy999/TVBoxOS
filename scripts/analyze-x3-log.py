@@ -7,6 +7,14 @@ import json
 from pathlib import Path
 
 
+BUILTIN_SAMPLES = {
+    "x3_avc": "1080p60 H.264 SDR",
+    "x3_hevc": "4K30 HEVC SDR",
+    "x3_hdr": "1080p30 HEVC HDR10",
+    "x3_hdr4k": "4K30 HEVC HDR10",
+}
+
+
 def when(row):
     return datetime.fromtimestamp(row["t"] / 1000).astimezone().isoformat(timespec="seconds")
 
@@ -18,6 +26,9 @@ def describe(values):
 def summarize_player(rows):
     start = next((r for r in rows if r["type"] == "playback_start"), {})
     label = ("直播" if start["live"] else "点播") if "live" in start else "片段"
+    sample = BUILTIN_SAMPLES.get(start.get("sampleId"))
+    if sample:
+        label = f"内置测试片 {sample}"
     print(f'\n{when(rows[0])}  {label} #{rows[0]["player"]}  {start.get("engine", "未捕获起点")}')
     samples = [r for r in rows if r["type"] == "video_sample"]
     formats = [r for r in rows if r["type"] == "video_format"] or samples
@@ -40,6 +51,9 @@ def summarize_player(rows):
                                       for k in ("rendered", "dropped", "skipped")]
         ratio = f"{100 * dropped / (rendered + dropped):.3f}%" if rendered + dropped else "未知"
         print(f"  渲染 {rendered} 帧  丢弃 {dropped} 帧  掉帧率 {ratio}  跳过 {skipped} 帧")
+    if (sample and epochs and rendered == 0 and any(r["type"] == "playback_end" for r in rows)
+            and not any(r["type"] == "first_frame" for r in rows)):
+        print("  未记录到首帧，渲染计数为零。即使进度到达片尾，也不能判为播放成功。")
     windows = [r for r in samples if r.get("playing") and r.get("sampleMs", 0) > 0
                and r.get("renderFps", -1) >= 0]
     if windows:
@@ -105,6 +119,10 @@ def report(rows):
             print(when(row), row["type"], row.get("error", ""),
                   f'进度 {row["positionMs"]/1000:.3f} 秒，重试延迟 {row["retryDelayMs"]} ms'
                   if row["type"] == "vod_error" else "")
+        if row["type"] == "sample_result" and row.get("sampleId") in BUILTIN_SAMPLES:
+            result = {"ended": "播放结束", "cancelled": "提前退出", "error": "播放失败",
+                      "timeout": "播放超时"}.get(row.get("outcome"), "未知")
+            print(when(row), BUILTIN_SAMPLES[row["sampleId"]], result)
         if "player" in row:
             players[(row["run"], row["player"])].append(row)
     for group in players.values():

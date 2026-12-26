@@ -10,9 +10,11 @@ import androidx.media3.exoplayer.DecoderCounters;
 final class RecentPlayback {
     private static volatile RecentPlayback last;
     private final String summary;
+    private final long firstFrameMs;
     private final DecoderCounters counters;
 
-    private RecentPlayback(String summary, DecoderCounters counters) {
+    private RecentPlayback(String summary, long firstFrameMs, DecoderCounters counters) {
+        this.firstFrameMs = firstFrameMs;
         this.summary = summary;
         this.counters = counters;
     }
@@ -22,11 +24,22 @@ final class RecentPlayback {
                 ? format.width + " × " + format.height : "未知分辨率";
         String budget = targetBytes > 0 ? (targetBytes >> 20) + " MiB" : "默认";
         last = new RecentPlayback("最近 EXO 播放　" + resolution + "\n解码器　" + decoder
-                + "\n首帧　" + elapsed + " ms　缓冲目标　" + budget, counters);
+                + "\n首帧　" + elapsed + " ms　缓冲目标　" + budget, elapsed, counters);
     }
 
     static void clear() {
         last = null;
+    }
+
+    static String sampleSummary() {
+        RecentPlayback session = last;
+        if (session == null) return "未记录到首帧";
+        String first = "首帧 " + session.firstFrameMs + " ms";
+        DecoderCounters counters = session.counters;
+        if (counters == null) return first + "　无帧计数";
+        counters.ensureUpdated();
+        return first + "　渲染 " + counters.renderedOutputBufferCount
+                + " 帧　丢弃 " + counters.droppedBufferCount + " 帧";
     }
 
     static String describe() {

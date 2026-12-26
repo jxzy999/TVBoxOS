@@ -42,12 +42,14 @@ final class Media3Metrics implements AnalyticsListener, Runnable {
     private int epoch, lastRendered, lastDropped, lastQueued;
     private long lastMs = -1, lastPosition;
 
-    Media3Metrics(androidx.media3.exoplayer.ExoPlayer player, boolean live, PlaybackProfile profile) {
+    Media3Metrics(androidx.media3.exoplayer.ExoPlayer player, boolean live, PlaybackProfile profile,
+                  PlaybackSample sample) {
         this.player = player;
         handler = new Handler(player.getApplicationLooper());
         player.addAnalyticsListener(this);
         PerformanceLog.event("playback_start", "player", id, "engine", "exo", "live", live,
-                "queue", profile.queue, "targetBytes", profile.targetBytes, "original", profile.original);
+                "queue", profile.queue, "targetBytes", profile.targetBytes, "original", profile.original,
+                "sampleId", sample == null ? null : sample.id);
         handler.postDelayed(this, 5000);
     }
 

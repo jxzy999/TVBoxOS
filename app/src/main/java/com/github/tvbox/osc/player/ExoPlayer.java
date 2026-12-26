@@ -5,6 +5,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Pair;
+import android.view.Surface;
 
 import androidx.annotation.OptIn;
 import androidx.media3.common.C;
@@ -98,6 +99,7 @@ public class ExoPlayer extends ExoMediaPlayer {
     private final boolean live;
     private final PlaybackProfile profile;
     private Media3Metrics metrics;
+    private boolean localCheck, surfaceReady, pendingCheck;
 
     public ExoPlayer(Context context, boolean live) {
         super(context);
@@ -182,7 +184,11 @@ public class ExoPlayer extends ExoMediaPlayer {
     @Override
     public void setDataSource(String path, Map<String, String> headers) {
         closeMetrics();
-        if (mInternalPlayer != null) metrics = new Media3Metrics(mInternalPlayer, live, profile);
+        PlaybackSample sample = PlaybackSample.fromUri(path);
+        localCheck = sample != null;
+        if (mInternalPlayer != null) {
+            metrics = new Media3Metrics(mInternalPlayer, live, profile, sample);
+        }
         resetBufferingRecovery();
         defaultSubtitleTrackSelected = false;
         defaultSubtitleTrackSelectionClosed = false;
@@ -192,6 +198,25 @@ public class ExoPlayer extends ExoMediaPlayer {
         super.setDataSource(path, headers);
     }
 
+    // A small APK asset may finish preparation before the newly added SurfaceView
+    // is attached. Some API 23 drivers cannot create Media3's fallback EGL surface.
+    // Only defer built-in tests. VOD, audio-only and live keep their usual startup.
+    @Override
+    public void prepareAsync() {
+        pendingCheck = localCheck && !surfaceReady;
+        if (!pendingCheck) super.prepareAsync();
+    }
+
+    @Override
+    public void setSurface(Surface surface) {
+        super.setSurface(surface);
+        surfaceReady = surface != null && surface.isValid();
+        if (pendingCheck && surfaceReady) {
+            pendingCheck = false;
+            super.prepareAsync();
+        }
+    }
+
     @Override
     public void onPlayerError(PlaybackException error) {
         if (metrics != null) metrics.playerError(error);
@@ -199,6 +224,7 @@ public class ExoPlayer extends ExoMediaPlayer {
     }
 
     private void closeMetrics() {
+        localCheck = pendingCheck = false;
         if (metrics != null) metrics.close();
         metrics = null;
     }
